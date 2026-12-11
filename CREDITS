@@ -1,0 +1,24 @@
+CREDITS - Kart mode restyle (Channel Green, 2026-12-11)
+
+Car sprites (pixel art, top-down, eight 64 px frames per sheet)
+- Tiny Cars, by Raymond Lobban (uploaded to OpenGameArt by RooMan93). Licence: CC0 1.0 (public domain dedication). Source: https://opengameart.org/content/tiny-cars-0
+  - marigold.png (from the yellow sheet)
+  - cherrywood.png (from the red sheet)
+  - forest-dart.png (from the green sheet)
+  - ember-gt.png (from the orange sheet)
+  - dustline-wagon.png (from the black sheet)
+  - lime-bolt.png (from the blue sheet)
+  - Change made: the flat magenta background was turned transparent. Otherwise the pixels are unchanged.
+
+Other kart graphics
+- The track, trees, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. No other external textures, models, logos or trademarked cars are used.
+
+Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
+- Pixelify Sans, by Stefie Justprince (used for the pixel headings and HUD)
+- Jost, by Owen Earl
+- Space Grotesk, by Florian Karsten
+
+Licences
+- Channel Green code: MIT (see LICENSE)
+- Fonts: SIL Open Font License 1.1
+- Car sprites: CC0 1.0 (public domain dedication)
