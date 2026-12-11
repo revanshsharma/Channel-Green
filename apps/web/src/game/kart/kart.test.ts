@@ -23,7 +23,7 @@ describe('kart cars', () => {
     }
   });
 
-  it('has a top-view PNG picture on disk for each car, about 40 by 70 px', () => {
+  it('has an eight-frame PNG sheet on disk for each car, eight 64 px frames side by side', () => {
     for (const c of CARS) {
       const file = join(process.cwd(), 'public', c.sprite);
       expect(existsSync(file)).toBe(true);
@@ -31,10 +31,8 @@ describe('kart cars', () => {
       expect(head.subarray(1, 4).toString('ascii')).toBe('PNG');
       const w = head.readUInt32BE(16);
       const h = head.readUInt32BE(20);
-      expect(w).toBeGreaterThanOrEqual(30);
-      expect(w).toBeLessThanOrEqual(50);
-      expect(h).toBeGreaterThanOrEqual(55);
-      expect(h).toBeLessThanOrEqual(80);
+      expect(w).toBe(8 * 64);
+      expect(h).toBe(64);
     }
   });
 

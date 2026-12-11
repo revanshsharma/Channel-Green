@@ -1,12 +1,15 @@
 CREDITS - Kart mode (Channel Green, 2026-12-11)
 
-Car pictures (apps/web/public/kart/cars/*.png, top-down pixel cars, copied unchanged)
-- Racing Pack, by Kenney (kenney.nl). Licence: CC0 1.0 (public domain dedication). Source: https://kenney.nl/assets/racing-pack
-  - marigold.png (yellow hatch, Racing Pack car_yellow_small_2)
-  - cherrywood.png (red coupe, car_red_small_3)
-  - forest-dart.png (green sports car, car_green_small_1)
-  - harbour-van.png (blue van, car_blue_small_4)
-  - dustline-wagon.png (black wagon, car_black_small_5)
+Car sprites (pixel art, eight 64 px frames per sheet, apps/web/public/kart/cars/*.png)
+- Tiny Cars, by Raymond Lobban (uploaded to OpenGameArt by RooMan93). Licence: CC0 1.0 (public domain dedication). Source: https://opengameart.org/content/tiny-cars-0
+  - marigold.png (from the yellow sheet)
+  - cherrywood.png (from the red sheet)
+  - forest-dart.png (from the green sheet)
+  - ember-gt.png (from the orange sheet)
+  - dustline-wagon.png (from the black sheet)
+  - lime-bolt.png (from the blue sheet)
+  - Change made: the flat magenta background was turned transparent. Otherwise the pixels are unchanged.
+- harbour-van.png is still in the folder but is not in the car list. Racing Pack, by Kenney (kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/racing-pack (car_blue_small_4, top-down blue van, unchanged).
 
 Sound effects (apps/web/public/kart/sfx/*.ogg, re-encoded to Ogg Vorbis)
 - Digital Audio, by Kenney Vleugels (Kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/digital-audio

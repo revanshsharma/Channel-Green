@@ -1,5 +1,5 @@
 import type { Box, CarDef } from './cars';
-import { SPRITE_SCALE, carImage } from './sprites';
+import { CHASE_FRAME, FRAME_PX, FRAMES, SPRITE_SCALE, TOP_FRAME, carImage, frameFor } from './sprites';
 import type { Npc } from './npc';
 import type { Prop, Track } from './track';
 import type { CarState } from './physics';
@@ -9,8 +9,8 @@ import type { CarState } from './physics';
  * Each frame is painted into a small offscreen canvas where one art pixel is ART_PX screen
  * pixels, then scaled up with smoothing off, so every edge is a hard pixel step. Colours come
  * from the town palette (packages/shared/src/tokens.ts). There are no gradients or soft shadows.
- * Cars are top-down pixel sprites (sprites.ts, public/kart/cars) that lie flat on the road, so the
- * chase view and the garage turn them in perspective and the top view turns the map under them.
+ * Cars are eight-frame pixel sheets (sprites.ts, public/kart/cars). The chase view and the garage
+ * show the frame for the car's turn, and the top view keeps each car upright while the map turns.
  */
 
 export type View = 'chase' | 'top';
@@ -496,58 +496,26 @@ function pixelPass(ctx: CanvasRenderingContext2D, W: number, H: number, draw: (g
   ctx.drawImage(LOW, 0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-/** A logical-pixel point on the screen, or null when it is behind the camera. */
-type ToScreen = (p: V3) => { x: number; y: number } | null;
-
-/**
- * The three corners of a car sprite lying flat on the ground: its top-left, top-right and
- * bottom-left picture corners in world space. The sprite's nose points along the heading.
- */
-function flatCorners(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number): [V3, V3, V3] {
-  const len = car.length * SPRITE_SCALE;
-  const wid = (len * img.naturalWidth) / img.naturalHeight;
-  const fr: Frame = { ox: x, oy: y, oz: 0.05, h: heading };
-  return [toWorld(fr, -wid / 2, 0, len / 2), toWorld(fr, wid / 2, 0, len / 2), toWorld(fr, -wid / 2, 0, -len / 2)];
-}
-
-/** Draws a sprite through the affine map that takes its corners to the three screen points. */
-function drawFlat(g: CanvasRenderingContext2D, img: HTMLImageElement, p0: P2pt, p1: P2pt, p2: P2pt): void {
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
-  g.save();
-  g.setTransform(
-    (K * (p1.x - p0.x)) / w,
-    (K * (p1.y - p0.y)) / w,
-    (K * (p2.x - p0.x)) / h,
-    (K * (p2.y - p0.y)) / h,
-    K * p0.x,
-    K * p0.y,
-  );
+/** Draws one frame of a car sheet centred on (cx, cy), in logical pixels, snapped to the art grid. */
+function drawSprite(g: CanvasRenderingContext2D, img: HTMLImageElement, frame: number, cx: number, cy: number, size: number): void {
+  const w = Math.max(ART_PX, Math.round(size / ART_PX) * ART_PX);
+  const x = Math.round((cx - w / 2) / ART_PX) * ART_PX;
+  const y = Math.round((cy - w / 2) / ART_PX) * ART_PX;
   g.imageSmoothingEnabled = false;
-  g.drawImage(img, 0, 0, w, h);
-  g.restore();
+  g.drawImage(img, frame * FRAME_PX, 0, FRAME_PX, FRAME_PX, x, y, w, w);
 }
 
-interface P2pt {
-  x: number;
-  y: number;
+/** The frame for another car: its turn relative to the player's car, added to the player's frame. */
+function relFrame(base: number, heading: number, playerHeading: number): number {
+  return (base + frameFor(heading - playerHeading)) % FRAMES;
 }
 
-/** A car or NPC lying on the road, drawn through the given world-to-screen map. */
-function flatCar(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number, to: ToScreen): { pts: [P2pt, P2pt, P2pt] } | null {
-  const c = flatCorners(img, car, x, y, heading).map((p) => to(p));
-  if (c.some((p) => p === null)) return null;
-  return { pts: c as [P2pt, P2pt, P2pt] };
-}
-
-/** Chase view: a car or NPC on the road at its distance, sorted with the props. */
-function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number, cam: Cam, out: Item[]): void {
-  const to: ToScreen = (p) => project(cam, p);
-  const f = flatCar(img, car, x, y, heading, to);
-  if (!f) return;
-  const depth = (project(cam, toWorld({ ox: x, oy: y, oz: 0.05, h: heading }, 0, 0, 0)) ?? { depth: 1 }).depth;
-  const [p0, p1, p2] = f.pts;
-  out.push({ depth, paint: (g) => drawFlat(g, img, p0, p1, p2) });
+/** A car standing on the road at its distance, sorted with the props. */
+function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, frame: number, cam: Cam, out: Item[]): void {
+  const p = project(cam, { x, y, z: 0.6 });
+  if (!p) return;
+  const size = (cam.focal * car.length * SPRITE_SCALE) / p.depth;
+  out.push({ depth: p.depth, paint: (g) => drawSprite(g, img, frame, p.x, p.y, size) });
 }
 
 function paintSorted(g: CanvasRenderingContext2D, items: Item[]): void {
@@ -590,10 +558,10 @@ export function drawChase(
     }
     for (const npc of npcs) {
       const ni = carImage(npc.car);
-      if (ni) carItems(ni, npc.car, npc.x, npc.y, npc.heading, cam, items);
+      if (ni) carItems(ni, npc.car, npc.x, npc.y, relFrame(CHASE_FRAME, npc.heading, state.heading), cam, items);
     }
     const img = carImage(car);
-    if (img) carItems(img, car, state.x, state.y, state.heading, cam, items);
+    if (img) carItems(img, car, state.x, state.y, CHASE_FRAME, cam, items);
     paintSorted(g, items);
 
     drawPetals(g, petals);
@@ -703,18 +671,17 @@ export function drawTop(
       }
     }
 
-    // the map turns under the car, so every car points up the screen; the player's car is centred
-    const to: ToScreen = (p) => ({ x: a * p.x + c * p.y + e, y: b * p.x + d * p.y + f });
+    // the map turns under the cars, so they stay upright; the player's car is centred
+    g.setTransform(K, 0, 0, K, 0, 0);
     for (const npc of npcs) {
       const ni = carImage(npc.car);
-      const nf = ni ? flatCar(ni, npc.car, npc.x, npc.y, npc.heading, to) : null;
-      if (ni && nf) drawFlat(g, ni, nf.pts[0], nf.pts[1], nf.pts[2]);
+      if (!ni) continue;
+      const q = { x: a * npc.x + c * npc.y + e, y: b * npc.x + d * npc.y + f };
+      drawSprite(g, ni, relFrame(TOP_FRAME, npc.heading, state.heading), q.x, q.y, S * npc.car.length * SPRITE_SCALE);
     }
     const topImg = carImage(car);
-    const pf = topImg ? flatCar(topImg, car, state.x, state.y, state.heading, to) : null;
-    if (topImg && pf) drawFlat(g, topImg, pf.pts[0], pf.pts[1], pf.pts[2]);
+    if (topImg) drawSprite(g, topImg, TOP_FRAME, W / 2, H / 2, S * car.length * SPRITE_SCALE);
 
-    g.setTransform(K, 0, 0, K, 0, 0);
     drawPetals(g, petals);
     edgeFrame(g, W, H);
   });
@@ -745,8 +712,8 @@ export function drawCarPreview(ctx: CanvasRenderingContext2D, W: number, H: numb
     }
 
     const img = carImage(car);
-    const pf = img ? flatCar(img, car, 0, 0, yaw, (p) => project(cam, p)) : null;
-    if (img && pf) drawFlat(g, img, pf.pts[0], pf.pts[1], pf.pts[2]);
+    const at = project(cam, { x: 0, y: 0, z: 0.6 });
+    if (img && at) drawSprite(g, img, frameFor(yaw), at.x, at.y, (focal * car.length * SPRITE_SCALE) / at.depth);
     edgeFrame(g, W, H);
   });
 }

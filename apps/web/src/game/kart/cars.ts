@@ -1,7 +1,6 @@
 /**
- * Kart cars. Names, colours, stats and sizes are picked here. Each car is one top-down pixel sprite
- * from public/kart/cars (CC0 Kenney Racing Pack, see CREDITS). The five sprites are five different
- * car models, so no two cars in the pick screen look alike.
+ * Original kart cars. Names, colours, stats and sizes are picked here. Each car is drawn with a
+ * pixel sprite sheet from public/kart/cars (CC0, see CREDITS).
  * Stats run 1 to 10.
  */
 
@@ -33,7 +32,7 @@ export interface CarDef {
   width: number;
   /** cabin start and end along the car, metres from the centre */
   cabin: [number, number];
-  /** public path of the car's top-down sprite (40 by 70 px, nose up) */
+  /** public path of the car's sprite sheet: eight 64 px frames side by side */
   sprite: string;
 }
 
@@ -49,11 +48,12 @@ interface Spec {
 }
 
 const SPECS: Spec[] = [
-  { id: 'marigold', name: 'Marigold', tag: 'Hatch', paint: '#e8c15a', stats: { speed: 6, handling: 7, accel: 6 }, length: 3.9, width: 1.8, cabin: [-0.7, 1.2] },
+  { id: 'marigold', name: 'Marigold', tag: 'Hatch', paint: '#e8c15a', stats: { speed: 6, handling: 7, accel: 6 }, length: 4.0, width: 1.8, cabin: [-0.7, 1.2] },
   { id: 'cherrywood', name: 'Cherrywood', tag: 'Coupe', paint: '#e07a5f', stats: { speed: 7, handling: 5, accel: 6 }, length: 4.2, width: 1.85, cabin: [-0.5, 1.0] },
-  { id: 'forest-dart', name: 'Forest Dart', tag: 'Sport', paint: '#4f8c55', stats: { speed: 7, handling: 6, accel: 8 }, length: 4.0, width: 1.8, cabin: [-0.3, 0.9] },
-  { id: 'harbour-van', name: 'Harbour Van', tag: 'Van', paint: '#3d8fd1', stats: { speed: 9, handling: 3, accel: 4 }, length: 4.6, width: 1.9, cabin: [-1.2, 1.3] },
-  { id: 'dustline-wagon', name: 'Dustline Wagon', tag: 'Wagon', paint: '#2f302d', stats: { speed: 4, handling: 9, accel: 5 }, length: 4.4, width: 1.85, cabin: [-1.4, 1.2] },
+  { id: 'forest-dart', name: 'Forest Dart', tag: 'Sport', paint: '#4f8c55', stats: { speed: 7, handling: 6, accel: 8 }, length: 4.1, width: 1.9, cabin: [-0.3, 0.9] },
+  { id: 'ember-gt', name: 'Ember GT', tag: 'Wedge', paint: '#e8955a', stats: { speed: 9, handling: 4, accel: 7 }, length: 4.3, width: 2.0, cabin: [-0.2, 0.7] },
+  { id: 'dustline-wagon', name: 'Dustline Wagon', tag: 'Wagon', paint: '#a8794d', stats: { speed: 4, handling: 9, accel: 5 }, length: 4.6, width: 1.9, cabin: [-1.6, 1.5] },
+  { id: 'lime-bolt', name: 'Lime Bolt', tag: 'Pocket', paint: '#9dff6a', stats: { speed: 5, handling: 8, accel: 9 }, length: 3.8, width: 1.7, cabin: [-0.4, 0.6] },
 ];
 
 export const CARS: CarDef[] = SPECS.map((s) => {
