@@ -13,15 +13,34 @@ export interface KartState {
   open: boolean;
   carIndex: number;
   bestLap: number | null;
+  /** sound is off; remembered on this device */
+  muted: boolean;
 }
 
 const STORAGE_KEY = 'channel-green-kart';
+const MUTE_KEY = 'channel-green-kart-muted';
 
 function loadEnabled(): boolean {
   try {
     return typeof window !== 'undefined' && window.localStorage.getItem(STORAGE_KEY) === 'on';
   } catch {
     return false;
+  }
+}
+
+function loadMuted(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(MUTE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function saveMuted(on: boolean) {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(MUTE_KEY, on ? 'on' : 'off');
+  } catch {
+    // storage blocked: the mute still works for this visit
   }
 }
 
@@ -33,7 +52,7 @@ function saveEnabled(on: boolean) {
   }
 }
 
-let state: KartState = { enabled: loadEnabled(), open: false, carIndex: 0, bestLap: null };
+let state: KartState = { enabled: loadEnabled(), open: false, carIndex: 0, bestLap: null, muted: loadMuted() };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<KartState>) {
@@ -72,6 +91,11 @@ export function closeKart() {
 export function setCarIndex(i: number) {
   const n = CARS.length;
   set({ carIndex: ((i % n) + n) % n });
+}
+
+export function setKartMuted(on: boolean) {
+  saveMuted(on);
+  set({ muted: on });
 }
 
 export function recordLap(seconds: number) {

@@ -1,5 +1,6 @@
 import type { Box, CarDef } from './cars';
-import { CHASE_FRAME, FRAME_PX, SPRITE_SCALE, TOP_FRAME, carImage, frameFor } from './sprites';
+import { SPRITE_SCALE, carImage } from './sprites';
+import type { Npc } from './npc';
 import type { Prop, Track } from './track';
 import type { CarState } from './physics';
 
@@ -8,7 +9,8 @@ import type { CarState } from './physics';
  * Each frame is painted into a small offscreen canvas where one art pixel is ART_PX screen
  * pixels, then scaled up with smoothing off, so every edge is a hard pixel step. Colours come
  * from the town palette (packages/shared/src/tokens.ts). There are no gradients or soft shadows.
- * Cars are pixel sprite sheets (sprites.ts, public/kart/cars) drawn into the same low-resolution buffer.
+ * Cars are top-down pixel sprites (sprites.ts, public/kart/cars) that lie flat on the road, so the
+ * chase view and the garage turn them in perspective and the top view turns the map under them.
  */
 
 export type View = 'chase' | 'top';
@@ -254,19 +256,23 @@ function propFrame(track: Track, d: number, lat: number): Frame {
   return { ox: p.x + R.x * lat, oy: p.y + R.y * lat, oz: 0, h: track.heading[i] };
 }
 
-/** A pixel canopy: ink ring, dark body, lit upper-left side, a highlight and a few blossoms or leaves. */
+/**
+ * A pixel tree canopy: a dark skirt, a lit middle tier and a small top tier, each with an ink
+ * ring, a lit upper-left edge and a few leaves or blossoms scattered on the top tier.
+ */
 function canopy(g: CanvasRenderingContext2D, x: number, y: number, r: number, blossom: boolean, seed: number) {
   const dark = blossom ? BLOSSOM_DARK : TREE_DARK;
   const base = blossom ? BLOSSOM_BASE : TREE_BASE;
   const light = blossom ? BLOSSOM_LIGHT : TREE_LIGHT;
-  disc(g, x, y, r + ART_PX, INK);
-  disc(g, x, y, r, dark);
-  disc(g, x, y, r * 0.8, base, -r * 0.12, -r * 0.14);
-  disc(g, x, y, r * 0.38, light, -r * 0.36, -r * 0.38);
-  for (let i = 0; i < 7; i++) {
+  disc(g, x, y + r * 0.3, r + ART_PX, INK);
+  disc(g, x, y + r * 0.3, r, dark);
+  disc(g, x, y, r * 0.8, base, -r * 0.1, -r * 0.14);
+  disc(g, x, y - r * 0.38, r * 0.52, base, -r * 0.1, -r * 0.12);
+  disc(g, x, y - r * 0.4, r * 0.26, light, -r * 0.14, -r * 0.14);
+  for (let i = 0; i < 6; i++) {
     const a = frac(Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453) * Math.PI * 2;
-    const d = frac(Math.sin(seed * 39.346 + i * 11.135) * 24634.634) * r * 0.75;
-    g.fillStyle = blossom ? BLOSSOM_LIGHT : TREE_LIGHT;
+    const d = frac(Math.sin(seed * 39.346 + i * 11.135) * 24634.634) * r * 0.7;
+    g.fillStyle = light;
     g.fillRect(snap(x + Math.cos(a) * d), snap(y + Math.sin(a) * d), ART_PX, ART_PX);
   }
 }
@@ -278,19 +284,23 @@ function frac(v: number): number {
 function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
   const fr = propFrame(track, prop.d, prop.lat);
   if (prop.kind === 'building') {
-    boxItems(fr, cam, { x: 0, y: prop.h / 2, z: 0, w: 7, h: prop.h, d: prop.w, color: prop.color, kind: 'paint' }, out);
-    // warm windows on the face that looks at the road
     const sx = prop.lat >= 0 ? -1 : 1;
-    for (let wy = 3; wy < prop.h - 1.5; wy += 4) {
-      for (let wz = -prop.w / 2 + 1.5; wz < prop.w / 2 - 1; wz += 3) {
-        const lit = (prop.seed + Math.round(wy) * 7 + Math.round(wz) * 3) % 4 !== 0;
-        boxItems(
-          fr,
-          cam,
-          { x: sx * (3.5 + 0.04), y: wy, z: wz, w: 0.08, h: 1.6, d: 1.4, color: lit ? WINDOW_LIT : WINDOW_DARK, kind: 'light' },
-          out,
-        );
+    const face = 3.5;
+    // the block, a darker roof cap that overhangs it, and a shopfront strip at street level
+    boxItems(fr, cam, { x: 0, y: prop.h / 2, z: 0, w: 7, h: prop.h, d: prop.w, color: prop.color, kind: 'paint' }, out);
+    boxItems(fr, cam, { x: 0, y: prop.h + 0.2, z: 0, w: 7.6, h: 0.4, d: prop.w + 0.6, color: CHARCOAL, kind: 'trim' }, out);
+    boxItems(fr, cam, { x: sx * (face + 0.05), y: 0.7, z: 0, w: 0.1, h: 1.4, d: prop.w - 1, color: CREAM, kind: 'trim' }, out);
+    // warm windows with cream sills on the face that looks at the road
+    for (let wy = 3.4; wy < prop.h - 1.8; wy += 3.6) {
+      for (let wz = -prop.w / 2 + 1.6; wz < prop.w / 2 - 1.2; wz += 3) {
+        const lit = (prop.seed + Math.round(wy * 2) * 7 + Math.round(wz) * 3) % 4 !== 0;
+        boxItems(fr, cam, { x: sx * (face + 0.03), y: wy + 0.9, z: wz, w: 0.06, h: 0.2, d: 1.8, color: CREAM, kind: 'trim' }, out);
+        boxItems(fr, cam, { x: sx * (face + 0.04), y: wy, z: wz, w: 0.08, h: 1.8, d: 1.4, color: lit ? WINDOW_LIT : WINDOW_DARK, kind: 'light' }, out);
       }
+    }
+    // an awning over the shopfront at the end of the block
+    if (prop.w > 8) {
+      boxItems(fr, cam, { x: sx * (face + 0.3), y: 3.0, z: -prop.w / 2 + 2.5, w: 0.6, h: 0.1, d: 3.0, color: ORANGE, kind: 'trim' }, out);
     }
     return;
   }
@@ -299,7 +309,7 @@ function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
     boxItems(fr, cam, LAMP_HEAD, out);
     return;
   }
-  // trees and blossom trees: a trunk box and a stepped round canopy
+  // trees and blossom trees: a trunk box and a tiered round canopy
   boxItems(fr, cam, TRUNK, out);
   const top = project(cam, toWorld(fr, 0, prop.h, 0));
   if (!top) return;
@@ -486,23 +496,58 @@ function pixelPass(ctx: CanvasRenderingContext2D, W: number, H: number, draw: (g
   ctx.drawImage(LOW, 0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-/** Draws one frame of a car sheet centred on (cx, cy), in logical pixels, snapped to the art grid. */
-function drawSprite(g: CanvasRenderingContext2D, img: HTMLImageElement, frame: number, cx: number, cy: number, size: number): void {
-  const w = Math.max(ART_PX, Math.round(size / ART_PX) * ART_PX);
-  const x = Math.round((cx - w / 2) / ART_PX) * ART_PX;
-  const y = Math.round((cy - w / 2) / ART_PX) * ART_PX;
-  g.imageSmoothingEnabled = false;
-  g.drawImage(img, frame * FRAME_PX, 0, FRAME_PX, FRAME_PX, x, y, w, w);
+/** A logical-pixel point on the screen, or null when it is behind the camera. */
+type ToScreen = (p: V3) => { x: number; y: number } | null;
+
+/**
+ * The three corners of a car sprite lying flat on the ground: its top-left, top-right and
+ * bottom-left picture corners in world space. The sprite's nose points along the heading.
+ */
+function flatCorners(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number): [V3, V3, V3] {
+  const len = car.length * SPRITE_SCALE;
+  const wid = (len * img.naturalWidth) / img.naturalHeight;
+  const fr: Frame = { ox: x, oy: y, oz: 0.05, h: heading };
+  return [toWorld(fr, -wid / 2, 0, len / 2), toWorld(fr, wid / 2, 0, len / 2), toWorld(fr, -wid / 2, 0, -len / 2)];
 }
 
-/** The chase-view car: a sprite standing on the road at its distance, sorted with the props. */
-function carItems(car: CarDef, state: CarState, cam: Cam, out: Item[]): void {
-  const img = carImage(car);
-  if (!img) return;
-  const p = project(cam, { x: state.x, y: state.y, z: 0.6 });
-  if (!p) return;
-  const size = (cam.focal * car.length * SPRITE_SCALE) / p.depth;
-  out.push({ depth: p.depth, paint: (g) => drawSprite(g, img, CHASE_FRAME, p.x, p.y, size) });
+/** Draws a sprite through the affine map that takes its corners to the three screen points. */
+function drawFlat(g: CanvasRenderingContext2D, img: HTMLImageElement, p0: P2pt, p1: P2pt, p2: P2pt): void {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  g.save();
+  g.setTransform(
+    (K * (p1.x - p0.x)) / w,
+    (K * (p1.y - p0.y)) / w,
+    (K * (p2.x - p0.x)) / h,
+    (K * (p2.y - p0.y)) / h,
+    K * p0.x,
+    K * p0.y,
+  );
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0, w, h);
+  g.restore();
+}
+
+interface P2pt {
+  x: number;
+  y: number;
+}
+
+/** A car or NPC lying on the road, drawn through the given world-to-screen map. */
+function flatCar(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number, to: ToScreen): { pts: [P2pt, P2pt, P2pt] } | null {
+  const c = flatCorners(img, car, x, y, heading).map((p) => to(p));
+  if (c.some((p) => p === null)) return null;
+  return { pts: c as [P2pt, P2pt, P2pt] };
+}
+
+/** Chase view: a car or NPC on the road at its distance, sorted with the props. */
+function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, heading: number, cam: Cam, out: Item[]): void {
+  const to: ToScreen = (p) => project(cam, p);
+  const f = flatCar(img, car, x, y, heading, to);
+  if (!f) return;
+  const depth = (project(cam, toWorld({ ox: x, oy: y, oz: 0.05, h: heading }, 0, 0, 0)) ?? { depth: 1 }).depth;
+  const [p0, p1, p2] = f.pts;
+  out.push({ depth, paint: (g) => drawFlat(g, img, p0, p1, p2) });
 }
 
 function paintSorted(g: CanvasRenderingContext2D, items: Item[]): void {
@@ -520,6 +565,7 @@ export function drawChase(
   state: CarState,
   car: CarDef,
   petals: Petal[],
+  npcs: Npc[] = [],
 ): void {
   void dpr;
   pixelPass(ctx, W, H, (g) => {
@@ -542,7 +588,12 @@ export function drawChase(
       if (delta < -20 || delta > 150) continue;
       propItems(track, cam, prop, items);
     }
-    carItems(car, state, cam, items);
+    for (const npc of npcs) {
+      const ni = carImage(npc.car);
+      if (ni) carItems(ni, npc.car, npc.x, npc.y, npc.heading, cam, items);
+    }
+    const img = carImage(car);
+    if (img) carItems(img, car, state.x, state.y, state.heading, cam, items);
     paintSorted(g, items);
 
     drawPetals(g, petals);
@@ -574,13 +625,15 @@ export function drawTop(
   state: CarState,
   car: CarDef,
   petals: Petal[],
+  npcs: Npc[] = [],
 ): void {
   void dpr;
   pixelPass(ctx, W, H, (g) => {
     g.fillStyle = GRASS_A;
     g.fillRect(0, 0, W, H);
 
-    const S = H / 90;
+    // top view zoom: about 11 px per metre on an 800 px screen, so the cars read clearly
+    const S = H / 72;
     const R = rightOf(state.heading);
     const F = fwdOf(state.heading);
     const a = S * R.x;
@@ -650,10 +703,16 @@ export function drawTop(
       }
     }
 
-    // the map turns under the car, so the sprite stays upright in the middle of the screen
+    // the map turns under the car, so every car points up the screen; the player's car is centred
+    const to: ToScreen = (p) => ({ x: a * p.x + c * p.y + e, y: b * p.x + d * p.y + f });
+    for (const npc of npcs) {
+      const ni = carImage(npc.car);
+      const nf = ni ? flatCar(ni, npc.car, npc.x, npc.y, npc.heading, to) : null;
+      if (ni && nf) drawFlat(g, ni, nf.pts[0], nf.pts[1], nf.pts[2]);
+    }
     const topImg = carImage(car);
-    g.setTransform(K, 0, 0, K, 0, 0);
-    if (topImg) drawSprite(g, topImg, TOP_FRAME, W / 2, H / 2, S * car.length * SPRITE_SCALE);
+    const pf = topImg ? flatCar(topImg, car, state.x, state.y, state.heading, to) : null;
+    if (topImg && pf) drawFlat(g, topImg, pf.pts[0], pf.pts[1], pf.pts[2]);
 
     g.setTransform(K, 0, 0, K, 0, 0);
     drawPetals(g, petals);
@@ -686,8 +745,8 @@ export function drawCarPreview(ctx: CanvasRenderingContext2D, W: number, H: numb
     }
 
     const img = carImage(car);
-    const at = project(cam, { x: 0, y: 0, z: 0.6 });
-    if (img && at) drawSprite(g, img, frameFor(yaw), at.x, at.y, (focal * car.length * SPRITE_SCALE) / at.depth);
+    const pf = img ? flatCar(img, car, 0, 0, yaw, (p) => project(cam, p)) : null;
+    if (img && pf) drawFlat(g, img, pf.pts[0], pf.pts[1], pf.pts[2]);
     edgeFrame(g, W, H);
   });
 }

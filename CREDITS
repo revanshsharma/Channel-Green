@@ -1,17 +1,23 @@
-CREDITS - Kart mode restyle (Channel Green, 2026-12-11)
+CREDITS - Kart mode (Channel Green, 2026-12-11)
 
-Car sprites (pixel art, top-down, eight 64 px frames per sheet)
-- Tiny Cars, by Raymond Lobban (uploaded to OpenGameArt by RooMan93). Licence: CC0 1.0 (public domain dedication). Source: https://opengameart.org/content/tiny-cars-0
-  - marigold.png (from the yellow sheet)
-  - cherrywood.png (from the red sheet)
-  - forest-dart.png (from the green sheet)
-  - ember-gt.png (from the orange sheet)
-  - dustline-wagon.png (from the black sheet)
-  - lime-bolt.png (from the blue sheet)
-  - Change made: the flat magenta background was turned transparent. Otherwise the pixels are unchanged.
+Car pictures (apps/web/public/kart/cars/*.png, top-down pixel cars, copied unchanged)
+- Racing Pack, by Kenney (kenney.nl). Licence: CC0 1.0 (public domain dedication). Source: https://kenney.nl/assets/racing-pack
+  - marigold.png (yellow hatch, Racing Pack car_yellow_small_2)
+  - cherrywood.png (red coupe, car_red_small_3)
+  - forest-dart.png (green sports car, car_green_small_1)
+  - harbour-van.png (blue van, car_blue_small_4)
+  - dustline-wagon.png (black wagon, car_black_small_5)
+
+Sound effects (apps/web/public/kart/sfx/*.ogg, re-encoded to Ogg Vorbis)
+- Digital Audio, by Kenney Vleugels (Kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/digital-audio
+  - pickup.ogg (from powerUp2, the checkpoint chime)
+  - countdown.ogg (from tone1, the countdown beep)
+- Music Jingles, by Kenney Vleugels (Kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/music-jingles
+  - finish.ogg (from jingles_PIZZI00, the finish jingle)
+- Engine hum, car horn and tyre skid: not from files. They are made in code (apps/web/src/game/kart/sound.ts), so no licence applies.
 
 Other kart graphics
-- The track, trees, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. No other external textures, models, logos or trademarked cars are used.
+- The track, trees, buildings, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. No other external textures, models, logos or trademarked cars are used.
 
 Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 - Pixelify Sans, by Stefie Justprince (used for the pixel headings and HUD)
@@ -20,5 +26,5 @@ Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 
 Licences
 - Channel Green code: MIT (see LICENSE)
+- Car pictures and sound effects: CC0 1.0 (public domain dedication)
 - Fonts: SIL Open Font License 1.1
-- Car sprites: CC0 1.0 (public domain dedication)

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { CARS, carById } from './cars';
 import { NO_INPUT, startState, stepCar, tuning } from './physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace } from './race';
-import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled } from './store';
+import { makeNpcs, NPC_LANES, stepNpcs } from './npc';
+import { engineLevel, engineRate, isHardTurn, SKID_COOLDOWN } from './sound';
+import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
 import { buildTrack, nearest } from './track';
 
 describe('kart cars', () => {
@@ -21,13 +23,18 @@ describe('kart cars', () => {
     }
   });
 
-  it('has a sprite sheet on disk for each car, eight 64 px frames wide', () => {
+  it('has a top-view PNG picture on disk for each car, about 40 by 70 px', () => {
     for (const c of CARS) {
       const file = join(process.cwd(), 'public', c.sprite);
       expect(existsSync(file)).toBe(true);
-      const ihdr = readFileSync(file).subarray(16, 24);
-      expect(ihdr.readUInt32BE(0)).toBe(512);
-      expect(ihdr.readUInt32BE(4)).toBe(64);
+      const head = readFileSync(file).subarray(0, 24);
+      expect(head.subarray(1, 4).toString('ascii')).toBe('PNG');
+      const w = head.readUInt32BE(16);
+      const h = head.readUInt32BE(20);
+      expect(w).toBeGreaterThanOrEqual(30);
+      expect(w).toBeLessThanOrEqual(50);
+      expect(h).toBeGreaterThanOrEqual(55);
+      expect(h).toBeLessThanOrEqual(80);
     }
   });
 
@@ -219,3 +226,71 @@ describe('kart store', () => {
     expect(kartStore.get().open).toBe(false);
   });
 });
+
+describe('kart npcs', () => {
+  const track = buildTrack();
+
+  it('starts the NPC karts on the track, in the two lanes', () => {
+    const npcs = makeNpcs(track, CARS, 3);
+    expect(npcs.length).toBe(3);
+    for (const n of npcs) {
+      expect(n.metres).toBeGreaterThanOrEqual(0);
+      expect(n.metres).toBeLessThan(track.length);
+      expect(NPC_LANES).toContain(n.lane);
+      const near = nearest(track, n.x, n.y, 0);
+      expect(Math.abs(near.lateral - n.lane)).toBeLessThan(0.5);
+    }
+  });
+
+  it('moves forward along the track and wraps at the lap length', () => {
+    const [npc] = makeNpcs(track, CARS, 1);
+    npc.metres = track.length - 1;
+    const x0 = npc.x;
+    const y0 = npc.y;
+    stepNpcs([npc], track, 0.5);
+    expect(npc.metres).toBeGreaterThanOrEqual(0);
+    expect(npc.metres).toBeLessThan(track.length);
+    expect(npc.metres).toBeCloseTo((track.length - 1 + npc.speed * 0.5) % track.length, 6);
+    expect(npc.x !== x0 || npc.y !== y0).toBe(true);
+  });
+
+  it('keeps each NPC on its own lane while it drives', () => {
+    const npcs = makeNpcs(track, CARS, 2);
+    for (let i = 0; i < 200; i++) stepNpcs(npcs, track, 0.1);
+    for (const n of npcs) {
+      const near = nearest(track, n.x, n.y, 0);
+      expect(Math.abs(near.lateral - n.lane)).toBeLessThan(0.5);
+    }
+  });
+});
+
+describe('kart sound helpers', () => {
+  it('raises the engine pitch with speed, never below or above its range', () => {
+    expect(engineRate(0)).toBeCloseTo(0.55, 6);
+    expect(engineRate(1)).toBeCloseTo(1.6, 6);
+    expect(engineRate(2)).toBeCloseTo(1.6, 6);
+    expect(engineRate(0.5)).toBeGreaterThan(engineRate(0.2));
+  });
+
+  it('plays the engine louder with the gas pressed and with speed', () => {
+    expect(engineLevel(0.5, true)).toBeGreaterThan(engineLevel(0.5, false));
+    expect(engineLevel(1, true)).toBeGreaterThan(engineLevel(0, true));
+    expect(engineLevel(-1, true)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('squeals only on a full lock at a fair pace', () => {
+    expect(isHardTurn(1, 15)).toBe(true);
+    expect(isHardTurn(-1, 15)).toBe(true);
+    expect(isHardTurn(0.5, 15)).toBe(false);
+    expect(isHardTurn(1, 3)).toBe(false);
+    expect(SKID_COOLDOWN).toBeGreaterThan(0);
+  });
+
+  it('remembers the mute choice', () => {
+    setKartMuted(true);
+    expect(kartStore.get().muted).toBe(true);
+    setKartMuted(false);
+    expect(kartStore.get().muted).toBe(false);
+  });
+});
+

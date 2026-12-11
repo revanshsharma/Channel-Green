@@ -1,11 +1,27 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { CARS, type CarDef } from '@/game/kart/cars';
-import { closeKart, recordLap, setCarIndex, useKart } from '@/game/kart/store';
+import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
 import { getTrack } from '@/game/kart/track';
 import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
 import { drawCarPreview, drawChase, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
+import { makeNpcs, stepNpcs, type Npc } from '@/game/kart/npc';
+import {
+  SKID_COOLDOWN,
+  isHardTurn,
+  playHorn,
+  playSfx,
+  playSkid,
+  setSoundMuted,
+  startEngine,
+  stopEngine,
+  unlockSound,
+  updateEngine,
+} from '@/game/kart/sound';
+
+/** How many NPC karts drive the track with the player. */
+const NPC_COUNT = 4;
 
 /** The Kart screen: a garage to pick a car, then one lap of the MPEB Road loop. */
 export function KartOverlay() {
@@ -28,7 +44,7 @@ export function KartOverlay() {
       {mode === 'garage' ? (
         <Garage carIndex={kart.carIndex} bestLap={kart.bestLap} onRace={() => setMode('race')} />
       ) : (
-        <Race carIndex={kart.carIndex} bestLap={kart.bestLap} onGarage={() => setMode('garage')} />
+        <Race carIndex={kart.carIndex} bestLap={kart.bestLap} muted={kart.muted} onGarage={() => setMode('garage')} />
       )}
     </div>
   );
@@ -160,7 +176,7 @@ interface Touch {
   right: boolean;
 }
 
-function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: number | null; onGarage: () => void }) {
+function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLap: number | null; muted: boolean; onGarage: () => void }) {
   const car = CARS[carIndex];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>('chase');
@@ -168,6 +184,10 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
   const [view, setView] = useState<View>('chase');
   const [restartKey, setRestartKey] = useState(0);
   const [hud, setHud] = useState<Hud>({ phase: 'countdown', t: 0, lapTime: null, speed: 0, offroad: false });
+
+  useEffect(() => {
+    setSoundMuted(muted);
+  }, [muted]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -179,6 +199,14 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
     const tune = tuning(car.stats);
     let state: CarState = startState(track);
     let race: Race = newRace();
+    const rivals = CARS.filter((c) => c.id !== car.id);
+    const npcs: Npc[] = makeNpcs(track, rivals, NPC_COUNT);
+    let alive = true;
+    let lastSkid = -1;
+    let lastSecond = -1;
+    void unlockSound().then(() => {
+      if (alive) startEngine();
+    });
     const W0 = canvas.clientWidth || 800;
     const H0 = canvas.clientHeight || 600;
     const petals: Petal[] = makePetals(90, W0, H0);
@@ -197,6 +225,10 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
         setView(next);
       } else if (k === 'r' && !e.repeat) {
         setRestartKey((n) => n + 1);
+      } else if (k === 'h' && !e.repeat) {
+        playHorn();
+      } else if (k === 'm' && !e.repeat) {
+        setKartMuted(!kartStore.get().muted);
       }
       keys.add(k);
     };
@@ -233,15 +265,35 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
         }
 
         const before = race.phase;
+        const hadCp1 = race.cp1;
+        const hadCp2 = race.cp2;
         const input = race.phase === 'running' ? readInput() : NO_INPUT;
         state = stepCar(state, input, tune, track, dt);
         tickRace(race, dt);
         passProgress(race, state.metres, track.length);
         if (before !== 'finished' && race.phase === 'finished' && race.lapTime !== null) recordLap(race.lapTime);
+        stepNpcs(npcs, track, dt);
 
-        stepPetals(petals, dt, W, H, now / 1000, Math.abs(state.v));
-        if (viewRef.current === 'chase') drawChase(ctx, W, H, dpr, track, state, car, petals);
-        else drawTop(ctx, W, H, dpr, track, state, car, petals);
+        // sound: countdown beeps, checkpoint chime, finish jingle, engine pitch, skids
+        const speed = Math.abs(state.v);
+        if (race.phase === 'countdown') {
+          const sec = Math.ceil(COUNTDOWN_SECONDS - race.t);
+          if (sec !== lastSecond) {
+            lastSecond = sec;
+            playSfx('countdown');
+          }
+        }
+        if ((!hadCp1 && race.cp1) || (!hadCp2 && race.cp2)) playSfx('pickup');
+        if (before !== 'finished' && race.phase === 'finished') playSfx('finish');
+        updateEngine(speed / tune.topSpeed, input.gas);
+        if (race.phase === 'running' && isHardTurn(input.steer, speed) && clock - lastSkid > SKID_COOLDOWN) {
+          lastSkid = clock;
+          playSkid();
+        }
+
+        stepPetals(petals, dt, W, H, now / 1000, speed);
+        if (viewRef.current === 'chase') drawChase(ctx, W, H, dpr, track, state, car, petals, npcs);
+        else drawTop(ctx, W, H, dpr, track, state, car, petals, npcs);
 
         hudClock += dt;
         if (hudClock > 0.1 || before !== race.phase) {
@@ -265,6 +317,8 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
       touchRef.current = { gas: false, brake: false, left: false, right: false };
+      alive = false;
+      stopEngine();
     };
   }, [car, restartKey]);
 
@@ -338,6 +392,10 @@ function Race({ carIndex, bestLap, onGarage }: { carIndex: number; bestLap: numb
             {view === 'chase' ? 'Top view [C]' : 'Chase view [C]'}
           </button>
           <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRestartKey((n) => n + 1)}>Restart [R]</button>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={() => playHorn()}>Horn [H]</button>
+          <button type="button" className="btn btn-sm btn-quiet" aria-pressed={muted} onClick={() => setKartMuted(!muted)}>
+            {muted ? 'Sound off [M]' : 'Sound on [M]'}
+          </button>
           <button type="button" className="btn btn-sm btn-quiet" onClick={() => closeKart()}>Leave [Esc]</button>
         </div>
         <div className="touch-ui pointer-events-auto items-end gap-2">
