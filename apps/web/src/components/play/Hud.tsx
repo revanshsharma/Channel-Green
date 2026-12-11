@@ -5,9 +5,12 @@ import { OWN_ACTIVITIES, ACTIVITY_INFO, PAINT_COLORS, PAINT_NAMES, VEND_LIST, he
 import { registry } from '@/lib/registry';
 import { audio } from '@/game/audio';
 import type { Controls } from '@/game/controls';
+import { kartStore, useKart } from '@/game/kart/store';
 import type { PanelId } from '@/game/session';
 import { useGame, useSnap } from '@/game/useSession';
+import { KartOverlay } from './kart/KartOverlay';
 import { AvatarPanel } from './panels/AvatarPanel';
+import { KartPanel } from './panels/KartPanel';
 import { ChatPanel } from './panels/ChatPanel';
 import { ConfessionPanel } from './panels/ConfessionPanel';
 import { HelpPanel } from './panels/HelpPanel';
@@ -20,12 +23,21 @@ import { WatchPanel } from './panels/WatchPanel';
 export function Hud({ controls }: { controls: Controls }) {
   const game = useGame();
   const s = useSnap();
+  const kart = useKart();
   const [sound, setSound] = useState(false);
   useEffect(() => {
     const a = audio();
     setSound(a.enabled);
     return a.onChange(() => setSound(a.enabled));
   }, []);
+
+  // While the Kart screen is open, walking and chat keys are paused.
+  useEffect(() => {
+    controls.enabled = !kart.open;
+    return () => {
+      controls.enabled = true;
+    };
+  }, [controls, kart.open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -36,6 +48,8 @@ export function Hud({ controls }: { controls: Controls }) {
       }
       if (e.key === 'Escape') game.closePanel();
       if (e.key === 'Enter') {
+        // Enter belongs to the Kart screen while it is open
+        if (kartStore.get().open) return;
         e.preventDefault();
         game.openPanel('chat');
       }
@@ -133,6 +147,7 @@ export function Hud({ controls }: { controls: Controls }) {
           >
             Sound {sound ? 'on' : 'off'}
           </button>
+          {btn('kart', kart.enabled ? 'Kart on' : 'Kart', undefined, 'Kart mode')}
           {btn('help', '?', undefined, 'How it works')}
         </nav>
       </div>
@@ -152,6 +167,7 @@ export function Hud({ controls }: { controls: Controls }) {
             {s.panel === 'listen' && <ListenPanel />}
             {s.panel === 'confession' && <ConfessionPanel />}
             {s.panel === 'voice' && <VoicePanel />}
+            {s.panel === 'kart' && <KartPanel />}
             {s.panel === 'help' && <HelpPanel />}
           </div>
         </aside>
@@ -260,7 +276,7 @@ export function Hud({ controls }: { controls: Controls }) {
             ))}
           </div>
         </div>
-        {!s.panel && (
+        {!s.panel && !kart.open && (
           <div className="touch-ui w-full items-end justify-between px-1 pb-1">
             <div className="pointer-events-auto grid grid-cols-3 gap-1" role="group" aria-label="Move">
               <span />
@@ -287,6 +303,8 @@ export function Hud({ controls }: { controls: Controls }) {
           </div>
         )}
       </div>
+
+      {kart.open && <KartOverlay />}
     </>
   );
 }
@@ -301,6 +319,7 @@ const TITLES: Record<Exclude<PanelId, null>, string> = {
   confession: 'Confession wall',
   voice: 'Voice and video',
   noticeboard: 'Noticeboard',
+  kart: 'Kart mode',
   help: 'How it works',
 };
 
