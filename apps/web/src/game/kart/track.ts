@@ -124,7 +124,7 @@ function buildProps(length: number, halfWidth: number, seed: number): Prop[] {
     while (d < length) {
       const roll = r();
       if (roll < 0.45) {
-        const blossom = r() < 0.7;
+        const blossom = r() < 0.33;
         props.push({ d, lat: side * (halfWidth + 5.5 + r() * 1.5), kind: blossom ? 'blossom' : 'tree', w: 2.4 + r() * 1.0, h: 3.2 + r() * 0.8, color: blossom ? '#e8a0b0' : '#2f6b45', seed: Math.floor(r() * 1e6) });
       }
       d += 7 + r() * 6;

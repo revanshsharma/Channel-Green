@@ -11,6 +11,7 @@ import { PAINT_COLORS } from '@channel-green/shared';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
 import { buildTrack, nearest } from './track';
 import { BUILDING_VARIANTS, buildingVariant } from './buildings';
+import { PINE_VARIANTS, TREE_VARIANTS, treeVariant } from './trees';
 
 describe('kart cars', () => {
   it('offers four to six original cars with unique ids and stats from 1 to 10', () => {
@@ -458,6 +459,36 @@ describe('kart buildings', () => {
     for (let v = 1; v <= BUILDING_VARIANTS; v++) {
       for (const view of ['front', 'top']) {
         expect(existsSync(join(dir, `b${v}-${view}.png`))).toBe(true);
+      }
+    }
+  });
+});
+
+describe('kart trees', () => {
+  it('maps pines to the pine variants and blossom trees to the blossom variants, stable across seeds', () => {
+    for (let seed = -20; seed <= 40; seed++) {
+      const pine = treeVariant(false, seed);
+      const blossom = treeVariant(true, seed);
+      expect(pine).toBeGreaterThanOrEqual(0);
+      expect(pine).toBeLessThan(PINE_VARIANTS);
+      expect(blossom).toBeGreaterThanOrEqual(PINE_VARIANTS);
+      expect(blossom).toBeLessThan(TREE_VARIANTS);
+      expect(treeVariant(false, seed)).toBe(pine);
+      expect(treeVariant(true, seed)).toBe(blossom);
+    }
+  });
+
+  it('ships a side and a plan picture for every tree variant, at the size the renderer expects', () => {
+    const dir = join(process.cwd(), 'public', 'kart', 'trees');
+    const sizes: Record<string, [number, number]> = { side: [40, 52], top: [34, 34] };
+    for (let v = 1; v <= TREE_VARIANTS; v++) {
+      for (const view of ['side', 'top']) {
+        const file = join(dir, `tree${v}-${view}.png`);
+        expect(existsSync(file)).toBe(true);
+        const head = readFileSync(file).subarray(0, 24);
+        expect(head.subarray(1, 4).toString('ascii')).toBe('PNG');
+        expect(head.readUInt32BE(16)).toBe(sizes[view][0]);
+        expect(head.readUInt32BE(20)).toBe(sizes[view][1]);
       }
     }
   });

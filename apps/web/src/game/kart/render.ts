@@ -1,5 +1,6 @@
 import type { Box, CarDef } from './cars';
 import { buildingImage, buildingVariant } from './buildings';
+import { treeImage, treeVariant } from './trees';
 import { CHASE_FRAME, FRAME_PX, FRAMES, SPRITE_SCALE, TOP_FRAME, carImage, frameFor } from './sprites';
 import type { Npc } from './npc';
 import type { Prop, Track } from './track';
@@ -335,15 +336,43 @@ function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
     boxItems(fr, cam, LAMP_HEAD, out);
     return;
   }
-  // trees and blossom trees: a trunk box and a tiered round canopy
+  // trees and blossom trees: a pixel picture standing on the ground when it has loaded
+  const blossom = prop.kind === 'blossom';
+  const picture = treeImage(treeVariant(blossom, prop.seed), 'side');
+  if (picture) {
+    treeSpriteItem(fr, cam, prop, picture, out);
+    return;
+  }
+  // until then, a trunk box and a tiered round canopy
   boxItems(fr, cam, TRUNK, out);
   const top = project(cam, toWorld(fr, 0, prop.h, 0));
   if (!top) return;
   const r = (cam.focal * prop.w) / top.depth;
-  const blossom = prop.kind === 'blossom';
   out.push({
     depth: top.depth - 0.05,
     paint: (g) => canopy(g, top.x, top.y, r, blossom, prop.seed),
+  });
+}
+
+/** Half the picture's width for a tree, in world units, from its canopy radius. */
+const TREE_WIDTH = 1.6;
+/** Plan picture size relative to the canopy radius in the top view. */
+const TREE_PLAN = 1.25;
+
+/** A tree drawn as its pixel side picture, standing on its base point and sorted like a box. */
+function treeSpriteItem(fr: Frame, cam: Cam, prop: Prop, img: HTMLImageElement, out: Item[]): void {
+  const base = project(cam, toWorld(fr, 0, 0, 0));
+  if (!base) return;
+  const w = (cam.focal * prop.w * TREE_WIDTH) / base.depth;
+  const h = (w * img.naturalHeight) / img.naturalWidth;
+  out.push({
+    depth: base.depth,
+    paint: (g) => {
+      g.save();
+      g.imageSmoothingEnabled = false;
+      g.drawImage(img, base.x - w / 2, base.y - h, w, h);
+      g.restore();
+    },
   });
 }
 
@@ -698,6 +727,15 @@ export function drawTop(
         g.fillStyle = LAMP_LIGHT;
         g.fill();
       } else {
+        const plan = treeImage(treeVariant(prop.kind === 'blossom', prop.seed), 'top');
+        if (plan) {
+          const s = prop.w * TREE_PLAN;
+          g.save();
+          g.imageSmoothingEnabled = false;
+          g.drawImage(plan, fr.ox - s, fr.oy - s, s * 2, s * 2);
+          g.restore();
+          continue;
+        }
         g.beginPath();
         g.arc(fr.ox, fr.oy, prop.w, 0, Math.PI * 2);
         g.fillStyle = prop.kind === 'blossom' ? BLOSSOM_BASE : TREE_BASE;

@@ -16,6 +16,12 @@ Town buildings (pixel facades and plan views, apps/web/public/kart/buildings/*.p
   - b1 to b6 are six facades (b*-front.png) and six plan views (b*-top.png), rendered from the pack's model and textures, reduced to a 10 pixel per metre grid and recoloured to Channel Green's town palette.
   - The 3D model and textures are not in the repository (kept out in assets-src/, which is git-ignored).
 
+Tree sprites (pixel pictures, apps/web/public/kart/trees/*.png)
+- Pine Forest at Sunset, by Jagobo. Licence: CC Attribution (CC BY 4.0, see https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/pine-forest-at-sunset-bef89be6b189456095db79107045d726
+  - tree1 to tree4 are pine trees and tree5 and tree6 are cherry blossom trees. Each has a side picture (tree*-side.png) for the chase view and a plan picture (tree*-top.png) for the top view.
+  - Rendered from the model's trees, with the detail reduced, drawn on a pixel grid and recoloured to Channel Green's town palette. The blossom trees are recoloured pink.
+  - The 3D model and textures are not in the repository (kept out in assets-src/, which is git-ignored).
+
 Graffiti sprites (white pixel shapes, apps/web/public/kart/graffiti/*.png)
 - Graffiti Constructor pixel art, by CraftPix.net. Licence: OGA-BY 3.0 (attribution required, see the licence at https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/graffiti-constructor
   - Files used, from the decorations folder: arrow, blob, blob-wide, bubbles, burst, cross, crown, heart, heart-large, loop, ring, skull, skull-small, spiral, star, star-large (PNG names match these).
@@ -31,7 +37,7 @@ Sound effects (apps/web/public/kart/sfx/*.ogg, re-encoded to Ogg Vorbis)
 - Engine hum, car horn and tyre skid: not from files. They are made in code (apps/web/src/game/kart/sound.ts), so no licence applies.
 
 Other kart graphics
-- The track, trees, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. The town buildings are the Building pack sprites listed above; the drawn blocks are kept as a fallback while those pictures load. No other external textures, models, logos or trademarked cars are used.
+- The track, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. The town buildings and trees are the sprites listed above; the drawn blocks and canopies are kept as a fallback while those pictures load. No other external textures, models, logos or trademarked cars are used.
 
 Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 - Pixelify Sans, by Stefie Justprince (used for the pixel headings and HUD)
@@ -41,5 +47,6 @@ Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 Licences
 - Channel Green code: MIT (see LICENSE)
 - Car pictures and sound effects: CC0 1.0 (public domain dedication)
+- Town building and tree pictures: CC Attribution 4.0 (credit to Pasha and Jagobo, see above)
 - Graffiti shapes: OGA-BY 3.0 (credit to CraftPix.net, see above)
 - Fonts: SIL Open Font License 1.1
