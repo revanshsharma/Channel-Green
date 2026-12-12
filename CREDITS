@@ -11,6 +11,11 @@ Car sprites (pixel art, eight 64 px frames per sheet, apps/web/public/kart/cars/
   - Change made: the flat magenta background was turned transparent. Otherwise the pixels are unchanged.
 - harbour-van.png is still in the folder but is not in the car list. Racing Pack, by Kenney (kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/racing-pack (car_blue_small_4, top-down blue van, unchanged).
 
+Town buildings (pixel facades and plan views, apps/web/public/kart/buildings/*.png)
+- Building pack, by Pasha. Licence: CC Attribution 4.0 (credit required, see https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/building-pack-ecec5070c3564d429062f346355634c7
+  - b1 to b6 are six facades (b*-front.png) and six plan views (b*-top.png), rendered from the pack's model and textures, reduced to a 10 pixel per metre grid and recoloured to Channel Green's town palette.
+  - The 3D model and textures are not in the repository (kept out in assets-src/, which is git-ignored).
+
 Graffiti sprites (white pixel shapes, apps/web/public/kart/graffiti/*.png)
 - Graffiti Constructor pixel art, by CraftPix.net. Licence: OGA-BY 3.0 (attribution required, see the licence at https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/graffiti-constructor
   - Files used, from the decorations folder: arrow, blob, blob-wide, bubbles, burst, cross, crown, heart, heart-large, loop, ring, skull, skull-small, spiral, star, star-large (PNG names match these).
@@ -26,7 +31,7 @@ Sound effects (apps/web/public/kart/sfx/*.ogg, re-encoded to Ogg Vorbis)
 - Engine hum, car horn and tyre skid: not from files. They are made in code (apps/web/src/game/kart/sound.ts), so no licence applies.
 
 Other kart graphics
-- The track, trees, buildings, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. No other external textures, models, logos or trademarked cars are used.
+- The track, trees, blossoms, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. The town buildings are the Building pack sprites listed above; the drawn blocks are kept as a fallback while those pictures load. No other external textures, models, logos or trademarked cars are used.
 
 Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 - Pixelify Sans, by Stefie Justprince (used for the pixel headings and HUD)

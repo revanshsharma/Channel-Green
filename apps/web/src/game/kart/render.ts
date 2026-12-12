@@ -1,4 +1,5 @@
 import type { Box, CarDef } from './cars';
+import { buildingImage, buildingVariant } from './buildings';
 import { CHASE_FRAME, FRAME_PX, FRAMES, SPRITE_SCALE, TOP_FRAME, carImage, frameFor } from './sprites';
 import type { Npc } from './npc';
 import type { Prop, Track } from './track';
@@ -281,9 +282,34 @@ function frac(v: number): number {
   return v - Math.floor(v);
 }
 
+/** A building drawn as its pixel facade, standing on the road-side face and sorted like a box. */
+function buildingSpriteItem(fr: Frame, cam: Cam, prop: Prop, img: HTMLImageElement, out: Item[]): void {
+  const face = prop.lat >= 0 ? -3.5 : 3.5;
+  const base = project(cam, toWorld(fr, face, 0, 0));
+  const top = project(cam, toWorld(fr, face, prop.h, 0));
+  if (!base || !top) return;
+  const h = base.y - top.y;
+  if (h <= 0) return;
+  const w = (h * img.naturalWidth) / img.naturalHeight;
+  out.push({
+    depth: base.depth,
+    paint: (g) => {
+      g.save();
+      g.imageSmoothingEnabled = false;
+      g.drawImage(img, base.x - w / 2, top.y, w, h);
+      g.restore();
+    },
+  });
+}
+
 function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
   const fr = propFrame(track, prop.d, prop.lat);
   if (prop.kind === 'building') {
+    const facade = buildingImage(buildingVariant(prop.seed), 'front');
+    if (facade) {
+      buildingSpriteItem(fr, cam, prop, facade, out);
+      return;
+    }
     const sx = prop.lat >= 0 ? -1 : 1;
     const face = 3.5;
     // the block, a darker roof cap that overhangs it, and a shopfront strip at street level
@@ -647,6 +673,17 @@ export function drawTop(
           [3.5, prop.w / 2],
           [-3.5, prop.w / 2],
         ].map(([x, z]) => toWorld(fr, x, 0, z));
+        const roof = buildingImage(buildingVariant(prop.seed), 'top');
+        if (roof) {
+          // the plan sprite is laid over the footprint: columns run along the road, rows across it
+          const [p0, p1, , p3] = corners;
+          g.save();
+          g.transform((p3.x - p0.x) / roof.naturalWidth, (p3.y - p0.y) / roof.naturalWidth, (p1.x - p0.x) / roof.naturalHeight, (p1.y - p0.y) / roof.naturalHeight, p0.x, p0.y);
+          g.imageSmoothingEnabled = false;
+          g.drawImage(roof, 0, 0);
+          g.restore();
+          continue;
+        }
         g.beginPath();
         corners.forEach((p, i) => (i === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)));
         g.closePath();

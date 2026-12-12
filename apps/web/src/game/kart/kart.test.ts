@@ -10,6 +10,7 @@ import { BARE, CAN_COLOURS, GRAFFITI_SHAPES, GRAFFITI_WHITE, SPRAY_RADIUS, TAG_F
 import { PAINT_COLORS } from '@channel-green/shared';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
 import { buildTrack, nearest } from './track';
+import { BUILDING_VARIANTS, buildingVariant } from './buildings';
 
 describe('kart cars', () => {
   it('offers four to six original cars with unique ids and stats from 1 to 10', () => {
@@ -435,6 +436,29 @@ describe('kart graffiti wall', () => {
       expect(head.subarray(1, 4).toString('ascii')).toBe('PNG');
       expect(head.readUInt32BE(16)).toBe(s.w);
       expect(head.readUInt32BE(20)).toBe(s.h);
+    }
+  });
+});
+
+describe('kart buildings', () => {
+  it('maps every block seed to one of the pixel facade variants, stable and in range', () => {
+    const seen = new Set<number>();
+    for (let seed = -20; seed <= 40; seed++) {
+      const v = buildingVariant(seed);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(BUILDING_VARIANTS);
+      expect(buildingVariant(seed)).toBe(v);
+      seen.add(v);
+    }
+    expect(seen.size).toBe(BUILDING_VARIANTS);
+  });
+
+  it('ships a facade and a plan picture for every variant', () => {
+    const dir = join(process.cwd(), 'public', 'kart', 'buildings');
+    for (let v = 1; v <= BUILDING_VARIANTS; v++) {
+      for (const view of ['front', 'top']) {
+        expect(existsSync(join(dir, `b${v}-${view}.png`))).toBe(true);
+      }
     }
   });
 });
