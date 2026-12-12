@@ -16,22 +16,22 @@ import type { CarState } from './physics';
 export type View = 'chase' | 'top';
 
 /** Logical (CSS) pixels per art pixel. */
-const ART_PX = 3;
+export const ART_PX = 3;
 /** Scale that maps logical pixels onto the art buffer. */
 const K = 1 / ART_PX;
 
-const INK = '#2a1d1a';
-const CREAM = '#f1e3c1';
-const OFFWHITE = '#faf5e8';
+export const INK = '#2a1d1a';
+export const CREAM = '#f1e3c1';
+export const OFFWHITE = '#faf5e8';
 const ORANGE = '#e8955a';
 const ORANGE_DEEP = '#c9683a';
-const CHARCOAL = '#2a2c28';
-const CHARCOAL_2 = '#2f302d';
+export const CHARCOAL = '#2a2c28';
+export const CHARCOAL_2 = '#2f302d';
 const GRASS_A = '#2f5a36';
 const GRASS_B = '#274d2f';
-const FOREST_DEEP = '#0b1f15';
-const FOREST = '#14301f';
-const MOSS = '#264a30';
+export const FOREST_DEEP = '#0b1f15';
+export const FOREST = '#14301f';
+export const MOSS = '#264a30';
 const TREE_DARK = '#1f4a30';
 const TREE_BASE = '#2f6b45';
 const TREE_LIGHT = '#4f8c55';
@@ -147,12 +147,12 @@ export function shade(hex: string, k: number): string {
 }
 
 /** Snap a logical coordinate to the art pixel grid. */
-function snap(v: number): number {
+export function snap(v: number): number {
   return Math.round(v / ART_PX) * ART_PX;
 }
 
 /** A filled polygon with a one-art-pixel ink outline. */
-function fillPoly(g: CanvasRenderingContext2D, poly: Array<{ x: number; y: number }>, col: string, outline = true) {
+export function fillPoly(g: CanvasRenderingContext2D, poly: Array<{ x: number; y: number }>, col: string, outline = true) {
   g.beginPath();
   g.moveTo(poly[0].x, poly[0].y);
   for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
@@ -464,7 +464,7 @@ function drawPetals(g: CanvasRenderingContext2D, ps: Petal[]): void {
 }
 
 /** A one-pixel frame of darker green around the picture. */
-function edgeFrame(g: CanvasRenderingContext2D, W: number, H: number): void {
+export function edgeFrame(g: CanvasRenderingContext2D, W: number, H: number): void {
   g.fillStyle = 'rgba(11,31,21,0.45)';
   g.fillRect(0, 0, W, ART_PX);
   g.fillRect(0, H - ART_PX, W, ART_PX);
@@ -477,7 +477,7 @@ function edgeFrame(g: CanvasRenderingContext2D, W: number, H: number): void {
  * then copies it onto the visible canvas with smoothing off.
  */
 let LOW: HTMLCanvasElement | null = null;
-function pixelPass(ctx: CanvasRenderingContext2D, W: number, H: number, draw: (g: CanvasRenderingContext2D) => void): void {
+export function pixelPass(ctx: CanvasRenderingContext2D, W: number, H: number, draw: (g: CanvasRenderingContext2D) => void): void {
   const lw = Math.ceil(W / ART_PX);
   const lh = Math.ceil(H / ART_PX);
   if (!LOW) LOW = document.createElement('canvas');

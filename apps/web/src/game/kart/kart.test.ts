@@ -5,7 +5,8 @@ import { CARS, carById } from './cars';
 import { NO_INPUT, startState, stepCar, tuning } from './physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace } from './race';
 import { makeNpcs, NPC_LANES, stepNpcs } from './npc';
-import { engineLevel, engineRate, isHardTurn, SKID_COOLDOWN } from './sound';
+import { engineLevel, engineRate, isHardTurn, shakeKnocks, SKID_COOLDOWN } from './sound';
+import { BARE, CAN_COLOURS, SPRAY_RADIUS, WALL_COLS, WALL_ROWS, cellAt, clearWall, currentWall, newWall, paintedCount, pickColour, stepColour, sprayCells, validColour, wallLayout } from './paintyard';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
 import { buildTrack, nearest } from './track';
 
@@ -292,3 +293,104 @@ describe('kart sound helpers', () => {
   });
 });
 
+describe('kart paint yard', () => {
+  it('has five can colours, each a named hex colour from the town palette', () => {
+    expect(CAN_COLOURS.length).toBe(5);
+    for (const c of CAN_COLOURS) {
+      expect(c.name.length).toBeGreaterThan(0);
+      expect(c.hex).toMatch(/^#[0-9a-fA-F]{6}$/);
+    }
+    expect(new Set(CAN_COLOURS.map((c) => c.hex)).size).toBe(5);
+  });
+
+  it('accepts only colours on the can and wraps the colour picker at both ends', () => {
+    expect(validColour(0)).toBe(true);
+    expect(validColour(4)).toBe(true);
+    expect(validColour(5)).toBe(false);
+    expect(validColour(-1)).toBe(false);
+    expect(validColour(1.5)).toBe(false);
+    expect(stepColour(4, 1)).toBe(0);
+    expect(stepColour(0, -1)).toBe(4);
+    expect(stepColour(2, 1)).toBe(3);
+    expect(pickColour(2, 3)).toBe(3);
+    expect(pickColour(2, 9)).toBe(2);
+  });
+
+  it('lays the wall inside the view, on the pixel grid, with every cell reachable by a point', () => {
+    for (const [W, H] of [
+      [800, 600],
+      [390, 844],
+      [1920, 1080],
+    ]) {
+      const L = wallLayout(W, H, 3);
+      expect(L.cols).toBe(WALL_COLS);
+      expect(L.rows).toBe(WALL_ROWS);
+      expect(L.x0 % 3).toBe(0);
+      expect(L.y0 % 3).toBe(0);
+      expect(L.x0).toBeGreaterThanOrEqual(0);
+      expect(L.x0 + L.cell * L.cols).toBeLessThanOrEqual(W);
+      expect(L.y0 + L.cell * L.rows).toBeLessThanOrEqual(H);
+      const hit = cellAt(L, L.x0 + L.cell * 3 + 1, L.y0 + L.cell * 5 + 1);
+      expect(hit).toEqual({ col: 3, row: 5 });
+      expect(cellAt(L, L.x0 - 1, L.y0 + 1)).toBeNull();
+      expect(cellAt(L, L.x0 + L.cell * L.cols, L.y0 + 1)).toBeNull();
+    }
+  });
+
+  it('sprays a solid middle and a speckled edge, and counts the cells it changes', () => {
+    const w = newWall();
+    expect(paintedCount(w)).toBe(0);
+    const changed = sprayCells(w, 10, 10, 1, SPRAY_RADIUS, () => 0);
+    expect(changed).toBeGreaterThan(0);
+    expect(w[10 * WALL_COLS + 10]).toBe(1);
+    expect(paintedCount(w)).toBe(changed);
+    // a random value of 0.99 never skips an outer cell (full disc); 0 skips them all (solid core only)
+    const dense = newWall();
+    const denseCount = sprayCells(dense, 10, 10, 1, SPRAY_RADIUS, () => 0.99);
+    const sparse = newWall();
+    const sparseCount = sprayCells(sparse, 10, 10, 1, SPRAY_RADIUS, () => 0);
+    expect(sparseCount).toBeLessThan(denseCount);
+    expect(sparseCount).toBeGreaterThan(0);
+    // spraying the same colour again changes nothing
+    expect(sprayCells(w, 10, 10, 1, SPRAY_RADIUS, () => 0)).toBe(0);
+  });
+
+  it('keeps spray inside the wall at the corners and ignores colours not on the can', () => {
+    const w = newWall();
+    sprayCells(w, 0, 0, 2, SPRAY_RADIUS, () => 0);
+    sprayCells(w, WALL_COLS - 1, WALL_ROWS - 1, 3, SPRAY_RADIUS, () => 0);
+    expect(w[0]).toBe(2);
+    expect(w[WALL_ROWS * WALL_COLS - 1]).toBe(3);
+    expect(sprayCells(w, 5, 5, 7, SPRAY_RADIUS, () => 0)).toBe(0);
+    expect(w[5 * WALL_COLS + 5]).toBe(BARE);
+  });
+
+  it('clears the wall back to bare concrete', () => {
+    const w = currentWall();
+    sprayCells(w, 4, 4, 0, SPRAY_RADIUS, () => 0);
+    expect(paintedCount(w)).toBeGreaterThan(0);
+    clearWall();
+    expect(paintedCount(currentWall())).toBe(0);
+  });
+});
+
+describe('kart spray can rattle', () => {
+  it('makes ten to fourteen knocks, in order, all within half a second, with gains between 0 and 1', () => {
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+      const knocks = shakeKnocks(() => r);
+      expect(knocks.length).toBeGreaterThanOrEqual(10);
+      expect(knocks.length).toBeLessThanOrEqual(14);
+      for (let i = 1; i < knocks.length; i++) expect(knocks[i].at).toBeGreaterThan(knocks[i - 1].at);
+      expect(knocks[knocks.length - 1].at).toBeLessThan(0.5);
+      for (const k of knocks) {
+        expect(k.gain).toBeGreaterThan(0);
+        expect(k.gain).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('makes the last knocks softer than the first', () => {
+    const knocks = shakeKnocks(() => 0.5);
+    expect(knocks[knocks.length - 1].gain).toBeLessThan(knocks[0].gain);
+  });
+});

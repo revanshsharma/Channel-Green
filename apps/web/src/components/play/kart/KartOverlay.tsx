@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CARS, type CarDef } from '@/game/kart/cars';
 import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
 import { getTrack } from '@/game/kart/track';
+import { PaintYard } from './PaintYard';
 import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
 import { drawCarPreview, drawChase, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
@@ -26,7 +27,7 @@ const NPC_COUNT = 4;
 /** The Kart screen: a garage to pick a car, then one lap of the MPEB Road loop. */
 export function KartOverlay() {
   const kart = useKart();
-  const [mode, setMode] = useState<'garage' | 'race'>('garage');
+  const [mode, setMode] = useState<'garage' | 'race' | 'paint'>('garage');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -41,11 +42,11 @@ export function KartOverlay() {
 
   return (
     <div className="absolute inset-0 z-50 flex flex-col bg-forest-deep text-cream" role="dialog" aria-modal="true" aria-label="Kart mode">
-      {mode === 'garage' ? (
-        <Garage carIndex={kart.carIndex} bestLap={kart.bestLap} onRace={() => setMode('race')} />
-      ) : (
+      {mode === 'garage' && <Garage carIndex={kart.carIndex} bestLap={kart.bestLap} onRace={() => setMode('race')} onPaint={() => setMode('paint')} />}
+      {mode === 'race' && (
         <Race carIndex={kart.carIndex} bestLap={kart.bestLap} muted={kart.muted} onGarage={() => setMode('garage')} />
       )}
+      {mode === 'paint' && <PaintYard muted={kart.muted} onGarage={() => setMode('garage')} />}
     </div>
   );
 }
@@ -70,7 +71,7 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Garage({ carIndex, bestLap, onRace }: { carIndex: number; bestLap: number | null; onRace: () => void }) {
+function Garage({ carIndex, bestLap, onRace, onPaint }: { carIndex: number; bestLap: number | null; onRace: () => void; onPaint: () => void }) {
   const car = CARS[carIndex];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const carRef = useRef<CarDef>(car);
@@ -153,6 +154,7 @@ function Garage({ carIndex, bestLap, onRace }: { carIndex: number; bestLap: numb
           <p className="text-xs text-olive-soft">Left and right arrows change the car. Escape leaves.</p>
           <div className="flex gap-2">
             <button type="button" className="btn" onClick={() => closeKart()}>Leave</button>
+            <button type="button" className="btn" onClick={onPaint}>Paint yard</button>
             <button type="button" className="btn btn-primary" autoFocus onClick={onRace}>Race</button>
           </div>
         </div>

@@ -1,6 +1,6 @@
 /**
  * Kart sound. An engine hum that rises with speed, a checkpoint chime, a countdown beep, a finish
- * jingle (CC0 files in public/kart/sfx, see CREDITS), plus a horn, a tyre skid and the engine made in code.
+ * jingle (CC0 files in public/kart/sfx, see CREDITS), plus a horn, a tyre skid, the engine and a spray can rattle made in code.
  * Audio only starts after a player gesture (the race is started by a click), and nothing plays
  * while sound is muted. This module touches the page only inside functions, so tests can import it.
  */
@@ -146,6 +146,56 @@ export function playHorn(): void {
     osc.connect(g);
     osc.start(t);
     osc.stop(t + 0.5);
+  }
+}
+
+/** One knock of a spray can rattle: when it happens (seconds from the start) and how hard. */
+export interface Knock {
+  at: number;
+  gain: number;
+}
+
+/**
+ * The knocks of a spray can being shaken: ten to fourteen hard taps, close together and a little
+ * uneven, the last ones softer. The whole rattle lasts under half a second.
+ */
+export function shakeKnocks(rnd: () => number = Math.random): Knock[] {
+  const n = 10 + Math.floor(rnd() * 5);
+  const out: Knock[] = [];
+  let t = 0;
+  for (let i = 0; i < n; i++) {
+    t += 0.02 + rnd() * 0.014;
+    const fade = 1 - i / (n * 1.6);
+    out.push({ at: t, gain: (0.45 + 0.55 * rnd()) * fade });
+  }
+  return out;
+}
+
+let rattleBuf: AudioBuffer | null = null;
+
+/** A spray can rattling: a run of short metallic clicks, made from noise in code (no sample). */
+export function playShake(volume = 0.5): void {
+  if (!ctx || !master || muted) return;
+  if (!rattleBuf) {
+    rattleBuf = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.03), ctx.sampleRate);
+    const data = rattleBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+  }
+  const t0 = ctx.currentTime + 0.01;
+  for (const k of shakeKnocks()) {
+    const t = t0 + k.at;
+    const src = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    src.buffer = rattleBuf;
+    filter.type = 'bandpass';
+    filter.frequency.value = 2600 + Math.random() * 1400;
+    filter.Q.value = 3;
+    g.gain.setValueAtTime(volume * k.gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    src.connect(filter).connect(g).connect(master);
+    src.start(t);
+    src.stop(t + 0.035);
   }
 }
 
