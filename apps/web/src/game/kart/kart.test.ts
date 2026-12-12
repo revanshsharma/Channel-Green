@@ -9,7 +9,7 @@ import { engineLevel, engineRate, isHardTurn, shakeKnocks, SKID_COOLDOWN } from 
 import { BARE, CAN_COLOURS, GRAFFITI_SHAPES, GRAFFITI_WHITE, SPRAY_RADIUS, TAG_FONT, TAG_WORDS, WALL_COLS, WALL_ROWS, cellAt, clearWall, currentWall, graffitiPieces, newWall, paintedCount, pickColour, stepColour, sprayCells, validColour, wallLayout } from './paintyard';
 import { PAINT_COLORS } from '@channel-green/shared';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
-import { buildTrack, nearest } from './track';
+import { START_CLEAR, buildTrack, nearest, nearStart } from './track';
 import { BUILDING_VARIANTS, buildingVariant } from './buildings';
 import { PINE_VARIANTS, TREE_VARIANTS, treeVariant } from './trees';
 
@@ -491,5 +491,49 @@ describe('kart trees', () => {
         expect(head.readUInt32BE(20)).toBe(sizes[view][1]);
       }
     }
+  });
+});
+
+describe('kart town density', () => {
+  const track = buildTrack();
+  const scenery = track.props.filter((p) => p.kind !== 'lamp');
+  const trees = track.props.filter((p) => p.kind === 'tree' || p.kind === 'blossom');
+  const blocks = track.props.filter((p) => p.kind === 'building');
+  // counts of the town before this change: 117 trees and 114 blocks
+  const BEFORE_TREES = 117;
+  const BEFORE_BLOCKS = 114;
+
+  it('has more trees and more blocks than before', () => {
+    expect(trees.length).toBeGreaterThan(BEFORE_TREES * 2);
+    expect(blocks.length).toBeGreaterThan(BEFORE_BLOCKS);
+  });
+
+  it('keeps about a third of the trees as cherry blossoms', () => {
+    const blossom = track.props.filter((p) => p.kind === 'blossom').length;
+    const share = blossom / trees.length;
+    expect(share).toBeGreaterThan(0.25);
+    expect(share).toBeLessThan(0.42);
+  });
+
+  it('keeps every tree and block off the road: its picture clears the asphalt and kerb', () => {
+    for (const p of scenery) {
+      // a tree picture is 1.6 times its canopy radius to each side; a block footprint is 3.5 m to each side
+      const reach = p.kind === 'building' ? 3.5 : 1.6 * p.w;
+      expect(Math.abs(p.lat) - reach).toBeGreaterThanOrEqual(track.halfWidth);
+    }
+  });
+
+  it('keeps trees and blocks out of the start and finish area', () => {
+    for (const p of scenery) {
+      expect(nearStart(p.d, track.length)).toBe(false);
+      const m = ((p.d % track.length) + track.length) % track.length;
+      expect(Math.min(m, track.length - m)).toBeGreaterThanOrEqual(START_CLEAR);
+    }
+  });
+
+  it('lays out the same trees and blocks on every run, from the same seed', () => {
+    const again = buildTrack();
+    expect(again.props).toEqual(track.props);
+    expect(again.length).toBe(track.length);
   });
 });
