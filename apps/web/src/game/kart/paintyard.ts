@@ -113,3 +113,109 @@ export function paintedCount(w: Wall): number {
   for (let i = 0; i < w.length; i++) if (w[i] !== BARE) n++;
   return n;
 }
+
+/**
+ * The graffiti already on the wall when you arrive: pixel shapes from a free pixel set and tags
+ * drawn in code. Each shape is a PNG in public/kart/graffiti (see CREDITS); w and h are its size in
+ * art pixels, checked by the tests. The PNGs are white and get the paint colour when drawn.
+ */
+export const GRAFFITI_SHAPES: ReadonlyArray<{ id: string; w: number; h: number }> = [
+  { id: 'arrow', w: 10, h: 14 },
+  { id: 'blob', w: 9, h: 8 },
+  { id: 'blob-wide', w: 11, h: 11 },
+  { id: 'bubbles', w: 11, h: 10 },
+  { id: 'burst', w: 33, h: 30 },
+  { id: 'cross', w: 7, h: 6 },
+  { id: 'crown', w: 7, h: 6 },
+  { id: 'heart', w: 8, h: 9 },
+  { id: 'heart-large', w: 9, h: 10 },
+  { id: 'loop', w: 19, h: 16 },
+  { id: 'ring', w: 6, h: 6 },
+  { id: 'skull', w: 18, h: 18 },
+  { id: 'skull-small', w: 6, h: 5 },
+  { id: 'spiral', w: 11, h: 11 },
+  { id: 'star', w: 10, h: 10 },
+  { id: 'star-large', w: 32, h: 32 },
+];
+
+/** Paint value for a white spray on the wall (the picker colours are 0 to 7 in PAINT_COLORS). */
+export const GRAFFITI_WHITE = -1;
+
+/** Tags drawn in code, in a 3 by 5 block letter font. Every letter in a tag must be in TAG_FONT. */
+export const TAG_WORDS = ['ZAP', 'KIT', 'OK', 'RIO', 'SKY', 'NOX', 'JAM'] as const;
+export const TAG_FONT: Readonly<Record<string, readonly string[]>> = {
+  A: ['010', '101', '111', '101', '101'],
+  I: ['111', '010', '010', '010', '111'],
+  J: ['001', '001', '001', '101', '010'],
+  K: ['101', '101', '110', '101', '101'],
+  M: ['101', '111', '111', '101', '101'],
+  N: ['101', '111', '111', '111', '101'],
+  O: ['010', '101', '101', '101', '010'],
+  P: ['110', '101', '110', '100', '100'],
+  R: ['110', '101', '110', '101', '101'],
+  S: ['011', '100', '010', '001', '110'],
+  T: ['111', '010', '010', '010', '010'],
+  X: ['101', '101', '010', '101', '101'],
+  Y: ['101', '101', '010', '010', '010'],
+  Z: ['111', '001', '010', '100', '111'],
+};
+
+/** A piece of old graffiti. u and v are the top-left corner as fractions of the wall's width and height. */
+export type GraffitiPiece =
+  | { kind: 'shape'; shape: number; flip: boolean; u: number; v: number; paint: number }
+  | { kind: 'tag'; text: string; u: number; v: number; paint: number; drips: Array<{ at: number; len: number }> };
+
+export const GRAFFITI_SEED = 20261212;
+
+/** A small seeded random number generator, so the old graffiti is the same on every visit. */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The old graffiti on the wall: seven tags and fourteen shapes, spread out by picking, for each
+ * piece, the spot among a few random ones that is furthest from the pieces already placed.
+ */
+export function graffitiPieces(seed: number = GRAFFITI_SEED): GraffitiPiece[] {
+  const rnd = seededRandom(seed);
+  const spots: Array<{ u: number; v: number }> = [];
+  const place = (): { u: number; v: number } => {
+    let best = { u: 0.5, v: 0.5 };
+    let bestD = -1;
+    for (let k = 0; k < 12; k++) {
+      const p = { u: 0.04 + rnd() * 0.92, v: 0.05 + rnd() * 0.88 };
+      let d = Infinity;
+      for (const s of spots) d = Math.min(d, Math.hypot((s.u - p.u) * WALL_COLS, (s.v - p.v) * WALL_ROWS));
+      if (d > bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    spots.push(best);
+    return { u: Math.round(best.u * 1000) / 1000, v: Math.round(best.v * 1000) / 1000 };
+  };
+  const paint = (): number => (rnd() < 0.25 ? GRAFFITI_WHITE : Math.floor(rnd() * PAINT_COLORS.length));
+
+  const out: GraffitiPiece[] = [];
+  for (let i = 0; i < 14; i++) {
+    const { u, v } = place();
+    out.push({ kind: 'shape', shape: Math.floor(rnd() * GRAFFITI_SHAPES.length), flip: rnd() < 0.5, u, v, paint: paint() });
+  }
+  for (let i = 0; i < TAG_WORDS.length; i++) {
+    const { u, v } = place();
+    const text = TAG_WORDS[i];
+    const fontWidth = text.length * 4 - 1;
+    const drips: Array<{ at: number; len: number }> = [];
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < n; j++) drips.push({ at: Math.floor(rnd() * fontWidth), len: 2 + Math.floor(rnd() * 5) });
+    out.push({ kind: 'tag', text, u, v, paint: paint(), drips });
+  }
+  return out;
+}

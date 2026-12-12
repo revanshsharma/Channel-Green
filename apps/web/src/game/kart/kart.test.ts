@@ -6,7 +6,8 @@ import { NO_INPUT, startState, stepCar, tuning } from './physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace } from './race';
 import { makeNpcs, NPC_LANES, stepNpcs } from './npc';
 import { engineLevel, engineRate, isHardTurn, shakeKnocks, SKID_COOLDOWN } from './sound';
-import { BARE, CAN_COLOURS, SPRAY_RADIUS, WALL_COLS, WALL_ROWS, cellAt, clearWall, currentWall, newWall, paintedCount, pickColour, stepColour, sprayCells, validColour, wallLayout } from './paintyard';
+import { BARE, CAN_COLOURS, GRAFFITI_SHAPES, GRAFFITI_WHITE, SPRAY_RADIUS, TAG_FONT, TAG_WORDS, WALL_COLS, WALL_ROWS, cellAt, clearWall, currentWall, graffitiPieces, newWall, paintedCount, pickColour, stepColour, sprayCells, validColour, wallLayout } from './paintyard';
+import { PAINT_COLORS } from '@channel-green/shared';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
 import { buildTrack, nearest } from './track';
 
@@ -392,5 +393,48 @@ describe('kart spray can rattle', () => {
   it('makes the last knocks softer than the first', () => {
     const knocks = shakeKnocks(() => 0.5);
     expect(knocks[knocks.length - 1].gain).toBeLessThan(knocks[0].gain);
+  });
+});
+
+describe('kart graffiti wall', () => {
+  it('places the same old graffiti every time: fourteen shapes and one tag per word', () => {
+    const a = graffitiPieces();
+    expect(JSON.stringify(a)).toBe(JSON.stringify(graffitiPieces()));
+    expect(a.filter((p) => p.kind === 'shape').length).toBe(14);
+    expect(a.filter((p) => p.kind === 'tag').length).toBe(TAG_WORDS.length);
+  });
+
+  it('keeps every piece on the wall with valid shape and paint indexes', () => {
+    for (const p of graffitiPieces()) {
+      expect(p.u).toBeGreaterThanOrEqual(0);
+      expect(p.u).toBeLessThan(1);
+      expect(p.v).toBeGreaterThanOrEqual(0);
+      expect(p.v).toBeLessThan(1);
+      const paintOk = p.paint === GRAFFITI_WHITE || (p.paint >= 0 && p.paint < PAINT_COLORS.length);
+      expect(paintOk).toBe(true);
+      if (p.kind === 'shape') expect(p.shape >= 0 && p.shape < GRAFFITI_SHAPES.length).toBe(true);
+    }
+  });
+
+  it('has a letter for every letter in the tag words, each five rows of three', () => {
+    for (const word of TAG_WORDS) {
+      for (const ch of word) {
+        const rows = TAG_FONT[ch];
+        expect(rows).toBeDefined();
+        expect(rows.length).toBe(5);
+        for (const r of rows) expect(r).toMatch(/^[01]{3}$/);
+      }
+    }
+  });
+
+  it('has a graffiti PNG on disk for each shape, the size the table says', () => {
+    for (const s of GRAFFITI_SHAPES) {
+      const file = join(process.cwd(), 'public', 'kart', 'graffiti', `${s.id}.png`);
+      expect(existsSync(file)).toBe(true);
+      const head = readFileSync(file).subarray(0, 24);
+      expect(head.subarray(1, 4).toString('ascii')).toBe('PNG');
+      expect(head.readUInt32BE(16)).toBe(s.w);
+      expect(head.readUInt32BE(20)).toBe(s.h);
+    }
   });
 });
