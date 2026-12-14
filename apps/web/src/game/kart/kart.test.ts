@@ -9,7 +9,7 @@ import { engineLevel, engineRate, isHardTurn, shakeKnocks, SKID_COOLDOWN } from 
 import { BARE, CAN_COLOURS, GRAFFITI_SHAPES, GRAFFITI_WHITE, SPRAY_RADIUS, TAG_FONT, TAG_WORDS, WALL_COLS, WALL_ROWS, cellAt, clearWall, currentWall, graffitiPieces, newWall, paintedCount, pickColour, stepColour, sprayCells, validColour, wallLayout } from './paintyard';
 import { PAINT_COLORS } from '@channel-green/shared';
 import { closeKart, openKart, recordLap, kartStore, setCarIndex, setKartEnabled, setKartMuted } from './store';
-import { START_CLEAR, buildTrack, nearest, nearStart } from './track';
+import { START_CLEAR, buildTrack, nearest, nearStart, type Prop } from './track';
 import { BUILDING_VARIANTS, buildingVariant } from './buildings';
 import { PINE_VARIANTS, TREE_VARIANTS, treeVariant } from './trees';
 
@@ -499,13 +499,29 @@ describe('kart town density', () => {
   const scenery = track.props.filter((p) => p.kind !== 'lamp');
   const trees = track.props.filter((p) => p.kind === 'tree' || p.kind === 'blossom');
   const blocks = track.props.filter((p) => p.kind === 'building');
-  // counts of the town before this change: 117 trees and 114 blocks
-  const BEFORE_TREES = 117;
-  const BEFORE_BLOCKS = 114;
+  // counts of the town before the last density step: 358 trees and 185 blocks
+  const BEFORE_TREES = 358;
+  const BEFORE_BLOCKS = 185;
 
-  it('has more trees and more blocks than before', () => {
-    expect(trees.length).toBeGreaterThan(BEFORE_TREES * 2);
-    expect(blocks.length).toBeGreaterThan(BEFORE_BLOCKS);
+  it('has about half again as many trees and more blocks than before', () => {
+    expect(trees.length).toBeGreaterThan(BEFORE_TREES * 1.4);
+    expect(blocks.length).toBeGreaterThan(BEFORE_BLOCKS * 1.25);
+  });
+
+  it('never stacks two blocks on the same side of the road', () => {
+    // blocks in one row sit on the same side and distance from the road, so each pair must clear its neighbour
+    const rows = new Map<string, Prop[]>();
+    for (const b of blocks) {
+      const key = `${Math.sign(b.lat)}:${Math.abs(b.lat) < 30 ? 'inner' : 'outer'}`;
+      rows.set(key, [...(rows.get(key) ?? []), b]);
+    }
+    for (const row of rows.values()) {
+      const sorted = [...row].sort((a, b) => a.d - b.d);
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const gap = sorted[i + 1].d - sorted[i].d;
+        expect(gap).toBeGreaterThanOrEqual((sorted[i].w + sorted[i + 1].w) / 2);
+      }
+    }
   });
 
   it('keeps about a third of the trees as cherry blossoms', () => {

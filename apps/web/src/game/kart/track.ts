@@ -150,26 +150,27 @@ function buildProps(length: number, halfWidth: number, seed: number): Prop[] {
   };
   for (const side of [-1, 1]) {
     // a dense row of trees along the kerb
-    let d = 3 + r() * 4;
+    let d = 3 + r() * 3;
     while (d < length) {
-      if (r() < 0.9) keep(treeAt(r, d, side * (halfWidth + 5.5 + r() * 1.5)));
-      d += 7 + r() * 4;
+      if (r() < 0.95) keep(treeAt(r, d, side * (halfWidth + 5.5 + r() * 1.5)));
+      d += 5 + r() * 3;
     }
     // the first row of blocks, just beyond the trees
-    for (let b = 0; b < length; b += 26) {
-      keep(blockAt(r, b + r() * 6, side * (halfWidth + 10 + r() * 3)));
+    // (spaced so that neighbouring blocks never overlap along the road)
+    for (let b = 0; b < length; b += 21) {
+      keep(blockAt(r, b + r() * 2, side * (halfWidth + 10 + r() * 3)));
     }
     // a second row of blocks behind the first, with gaps between them
-    for (let b = 13; b < length; b += 26) {
-      const d2 = b + r() * 6;
+    for (let b = 11; b < length; b += 23) {
+      const d2 = b + r() * 4;
       const lat = side * (halfWidth + 22 + r() * 3);
-      if (r() < 0.75) keep(blockAt(r, d2, lat));
+      if (r() < 0.95) keep(blockAt(r, d2, lat));
     }
     // scattered trees further out, between and beyond the blocks
     let far = 6 + r() * 6;
     while (far < length) {
-      if (r() < 0.5) keep(treeAt(r, far, side * (halfWidth + 30 + r() * 4)));
-      far += 12 + r() * 6;
+      if (r() < 0.6) keep(treeAt(r, far, side * (halfWidth + 30 + r() * 4)));
+      far += 9 + r() * 5;
     }
     for (let l = 15; l < length; l += 30) {
       props.push({ d: l, lat: side * (halfWidth + 3.4), kind: 'lamp', w: 0.3, h: 7, color: '#2b2118', seed: Math.floor(r() * 1e6) });
