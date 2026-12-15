@@ -1,10 +1,13 @@
 import type { Box, CarDef } from './cars';
 import { buildingImage, buildingVariant } from './buildings';
 import { treeImage, treeVariant } from './trees';
+import { treeArt, treeKindFor } from './treeart';
 import { CHASE_FRAME, FRAME_PX, FRAMES, SPRITE_SCALE, TOP_FRAME, carImage, frameFor } from './sprites';
 import type { Npc } from './npc';
 import type { Prop, Track } from './track';
 import type { CarState } from './physics';
+import { getStreet, nearWindow, wireHeight, wireSpans, type Actor, type Street } from './street';
+import { emitSparks, shakeOffset, speedStreaks, stepSparks, type Spark } from './feel';
 
 /**
  * Canvas drawing for the Kart race and the garage preview, in the Channel Green pixel style.
@@ -34,10 +37,7 @@ const GRASS_B = '#274d2f';
 export const FOREST_DEEP = '#0b1f15';
 export const FOREST = '#14301f';
 export const MOSS = '#264a30';
-const TREE_DARK = '#1f4a30';
 const TREE_BASE = '#2f6b45';
-const TREE_LIGHT = '#4f8c55';
-const BLOSSOM_DARK = '#c97a92';
 const BLOSSOM_BASE = '#e8a0b0';
 const BLOSSOM_LIGHT = '#fde2ea';
 const LAMP_LIGHT = '#fff1c4';
@@ -245,7 +245,6 @@ function boxItems(fr: Frame, cam: Cam, box: Box, out: Item[]): void {
   }
 }
 
-const TRUNK: Box = { x: 0, y: 1.2, z: 0, w: 0.3, h: 2.4, d: 0.3, color: '#5a3b2a', kind: 'paint' };
 const LAMP_POLE: Box = { x: 0, y: 3.5, z: 0, w: 0.25, h: 7, d: 0.25, color: INK, kind: 'trim' };
 const LAMP_HEAD: Box = { x: 0, y: 7.1, z: 0, w: 0.5, h: 0.2, d: 0.5, color: LAMP_LIGHT, kind: 'light' };
 
@@ -256,31 +255,6 @@ function propFrame(track: Track, d: number, lat: number): Frame {
   const p = track.points[i];
   const R = rightOf(track.heading[i]);
   return { ox: p.x + R.x * lat, oy: p.y + R.y * lat, oz: 0, h: track.heading[i] };
-}
-
-/**
- * A pixel tree canopy: a dark skirt, a lit middle tier and a small top tier, each with an ink
- * ring, a lit upper-left edge and a few leaves or blossoms scattered on the top tier.
- */
-function canopy(g: CanvasRenderingContext2D, x: number, y: number, r: number, blossom: boolean, seed: number) {
-  const dark = blossom ? BLOSSOM_DARK : TREE_DARK;
-  const base = blossom ? BLOSSOM_BASE : TREE_BASE;
-  const light = blossom ? BLOSSOM_LIGHT : TREE_LIGHT;
-  disc(g, x, y + r * 0.3, r + ART_PX, INK);
-  disc(g, x, y + r * 0.3, r, dark);
-  disc(g, x, y, r * 0.8, base, -r * 0.1, -r * 0.14);
-  disc(g, x, y - r * 0.38, r * 0.52, base, -r * 0.1, -r * 0.12);
-  disc(g, x, y - r * 0.4, r * 0.26, light, -r * 0.14, -r * 0.14);
-  for (let i = 0; i < 6; i++) {
-    const a = frac(Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453) * Math.PI * 2;
-    const d = frac(Math.sin(seed * 39.346 + i * 11.135) * 24634.634) * r * 0.7;
-    g.fillStyle = light;
-    g.fillRect(snap(x + Math.cos(a) * d), snap(y + Math.sin(a) * d), ART_PX, ART_PX);
-  }
-}
-
-function frac(v: number): number {
-  return v - Math.floor(v);
 }
 
 /** A building drawn as its pixel facade, standing on the road-side face and sorted like a box. */
@@ -320,7 +294,10 @@ function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
     // warm windows with cream sills on the face that looks at the road
     for (let wy = 3.4; wy < prop.h - 1.8; wy += 3.6) {
       for (let wz = -prop.w / 2 + 1.6; wz < prop.w / 2 - 1.2; wz += 3) {
-        const lit = (prop.seed + Math.round(wy * 2) * 7 + Math.round(wz) * 3) % 4 !== 0;
+        const seedWin = prop.seed + Math.round(wy * 2) * 7 + Math.round(wz) * 3;
+        // most lit windows hold steady; one in four blinks off now and then
+        const flicker = seedWin % 4 === 1 && Math.sin(CLOCK * 5 + seedWin) > 0.92;
+        const lit = seedWin % 4 !== 0 && !flicker;
         boxItems(fr, cam, { x: sx * (face + 0.03), y: wy + 0.9, z: wz, w: 0.06, h: 0.2, d: 1.8, color: CREAM, kind: 'trim' }, out);
         boxItems(fr, cam, { x: sx * (face + 0.04), y: wy, z: wz, w: 0.08, h: 1.8, d: 1.4, color: lit ? WINDOW_LIT : WINDOW_DARK, kind: 'light' }, out);
       }
@@ -336,41 +313,31 @@ function propItems(track: Track, cam: Cam, prop: Prop, out: Item[]): void {
     boxItems(fr, cam, LAMP_HEAD, out);
     return;
   }
-  // trees and blossom trees: a pixel picture standing on the ground when it has loaded
-  const blossom = prop.kind === 'blossom';
-  const picture = treeImage(treeVariant(blossom, prop.seed), 'side');
-  if (picture) {
-    treeSpriteItem(fr, cam, prop, picture, out);
-    return;
-  }
-  // until then, a trunk box and a tiered round canopy
-  boxItems(fr, cam, TRUNK, out);
-  const top = project(cam, toWorld(fr, 0, prop.h, 0));
-  if (!top) return;
-  const r = (cam.focal * prop.w) / top.depth;
-  out.push({
-    depth: top.depth - 0.05,
-    paint: (g) => canopy(g, top.x, top.y, r, blossom, prop.seed),
-  });
+  // trees: one of five painted pixel pictures, standing on the ground
+  treeSpriteItem(fr, cam, prop, treeArt(treeKindFor(prop.kind === 'blossom', prop.seed)), out);
 }
 
 /** Half the picture's width for a tree, in world units, from its canopy radius. */
 const TREE_WIDTH = 1.6;
+const SHADOW = '#0f2418';
 /** Plan picture size relative to the canopy radius in the top view. */
 const TREE_PLAN = 1.25;
 
 /** A tree drawn as its pixel side picture, standing on its base point and sorted like a box. */
-function treeSpriteItem(fr: Frame, cam: Cam, prop: Prop, img: HTMLImageElement, out: Item[]): void {
+function treeSpriteItem(fr: Frame, cam: Cam, prop: Prop, img: HTMLCanvasElement, out: Item[]): void {
   const base = project(cam, toWorld(fr, 0, 0, 0));
   if (!base) return;
   const w = (cam.focal * prop.w * TREE_WIDTH) / base.depth;
-  const h = (w * img.naturalHeight) / img.naturalWidth;
+  const h = (w * img.height) / img.width;
+  // a gentle sway of one art pixel, and a stepped ground shadow under the trunk
+  const sway = Math.round(Math.sin(CLOCK * 1.3 + prop.seed) * 1.4) * ART_PX;
   out.push({
     depth: base.depth,
     paint: (g) => {
       g.save();
       g.imageSmoothingEnabled = false;
-      g.drawImage(img, base.x - w / 2, base.y - h, w, h);
+      ellipse(g, base.x, base.y, w * 0.45, w * 0.14, SHADOW);
+      g.drawImage(img, base.x - w / 2 + sway, base.y - h, w, h);
       g.restore();
     },
   });
@@ -445,7 +412,7 @@ function drawRoad(g: CanvasRenderingContext2D, cam: Cam, track: Track, carIdx: n
 }
 
 /** Flat dusk bands for the sky with a small sun on the horizon, then the ground bands. */
-function backdrop(g: CanvasRenderingContext2D, W: number, H: number, hy: number): void {
+function backdrop(g: CanvasRenderingContext2D, W: number, H: number, hy: number, time = 0): void {
   const sh = hy / SKY.length;
   SKY.forEach((c, i) => {
     g.fillStyle = c;
@@ -453,6 +420,8 @@ function backdrop(g: CanvasRenderingContext2D, W: number, H: number, hy: number)
   });
   disc(g, W * 0.72, hy - 24, 16, ORANGE);
   disc(g, W * 0.72, hy - 24, 11, CREAM);
+  skyline(g, W, hy, time);
+  skyLife(g, W, hy, time);
   const gh = (H - hy) / GROUND.length;
   GROUND.forEach((c, i) => {
     g.fillStyle = c;
@@ -472,7 +441,7 @@ export interface Petal {
   tone: string;
 }
 
-const PETAL_TONES = [BLOSSOM_BASE, '#f3a6bd', BLOSSOM_LIGHT, '#e98fb0'];
+const PETAL_TONES = [BLOSSOM_BASE, '#f3a6bd', BLOSSOM_LIGHT, '#e98fb0', ORANGE, '#6aa06a'];
 
 export function makePetals(count: number, W: number, H: number): Petal[] {
   const out: Petal[] = [];
@@ -566,8 +535,8 @@ function relFrame(base: number, heading: number, playerHeading: number): number 
 }
 
 /** A car standing on the road at its distance, sorted with the props. */
-function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, frame: number, cam: Cam, out: Item[]): void {
-  const p = project(cam, { x, y, z: 0.6 });
+function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, frame: number, cam: Cam, out: Item[], lift = 0): void {
+  const p = project(cam, { x, y, z: 0.6 + lift });
   if (!p) return;
   const size = (cam.focal * car.length * SPRITE_SCALE) / p.depth;
   out.push({ depth: p.depth, paint: (g) => drawSprite(g, img, frame, p.x, p.y, size) });
@@ -576,6 +545,295 @@ function carItems(img: HTMLImageElement, car: CarDef, x: number, y: number, fram
 function paintSorted(g: CanvasRenderingContext2D, items: Item[]): void {
   items.sort((p, q) => q.depth - p.depth);
   for (const it of items) it.paint(g);
+}
+
+/** Time in seconds for the sway and blinking, set once per frame by drawChase. */
+let CLOCK = 0;
+const LAKE = '#2e6670';
+const LAKE_GLINT = '#9fd3cf';
+const SKIN = '#c8956a';
+const SKY_HAZE = '#1d3d2a';
+const CLOUD = '#e8b98a';
+const BEACON = '#ff5a4a';
+const ROOF_TANK = '#7c8c8c';
+const PATCH = '#3a3c37';
+const DRAIN = '#1a1b19';
+const START_BANNER_D = 8;
+const POLE_BOX: Box = { x: 0, y: 3.25, z: 0, w: 0.22, h: 6.5, d: 0.22, color: INK, kind: 'trim' };
+
+/** Extra per-frame inputs for the chase view. All optional; a calm frame is drawn without them. */
+export interface Feel {
+  time: number;
+  dt: number;
+  boosting: boolean;
+  /** how far the player's kart is lifted by a bump, metres */
+  hop: number;
+  /** screen shake strength, 0 to 1 */
+  shake: number;
+  sparks: Spark[];
+  street: Street;
+}
+
+/** A point on the road at distance d, lateral offset lat and along-road offset along, height z. */
+function worldAt(track: Track, d: number, lat: number, along: number, z: number): V3 {
+  const n = track.points.length;
+  const i = ((Math.round(d / track.spacing) % n) + n) % n;
+  const p = track.points[i];
+  const R = rightOf(track.heading[i]);
+  const F = fwdOf(track.heading[i]);
+  return { x: p.x + R.x * lat + F.x * along, y: p.y + R.y * lat + F.y * along, z };
+}
+
+/** A flat quad on the road or verge, or null when any corner is behind the camera. */
+function groundQuad(cam: Cam, track: Track, d: number, lat0: number, lat1: number, a0: number, a1: number): P2[] | null {
+  const pts = [
+    project(cam, worldAt(track, d, lat0, a0, 0.02)),
+    project(cam, worldAt(track, d, lat1, a0, 0.02)),
+    project(cam, worldAt(track, d, lat1, a1, 0.02)),
+    project(cam, worldAt(track, d, lat0, a1, 0.02)),
+  ];
+  return pts.every((q) => q !== null) ? (pts as P2[]) : null;
+}
+
+/** Ground features painted flat on the road and verge: the lake, crossings, bumps and manholes. */
+function groundLayer(g: CanvasRenderingContext2D, cam: Cam, track: Track, street: Street, time: number, metres: number): void {
+  const L = track.length;
+  const hw = track.halfWidth;
+  const lk = street.lake;
+  if (nearWindow(lk.d0 + 35, metres, L, 40, 170)) {
+    const samples = Math.floor((lk.d1 - lk.d0) / 6) + 1;
+    const edge: P2[] = [];
+    const outer: P2[] = [];
+    for (let d = lk.d0; d <= lk.d1; d += 6) {
+      const a = project(cam, worldAt(track, d, lk.lat, 0, 0.02));
+      const b = project(cam, worldAt(track, d, lk.lat + lk.width, 0, 0.02));
+      if (a && b) {
+        edge.push(a);
+        outer.push(b);
+      }
+    }
+    if (edge.length > 2 && edge.length === samples) {
+      fillPoly(g, [...edge, ...outer.reverse()], LAKE, true);
+      // glints: short light dashes that wink on and off across the water
+      for (let i = 0; i < 9; i++) {
+        const blink = Math.sin(time * 3 + i * 1.7) > 0.1;
+        if (!blink) continue;
+        const d = lk.d0 + ((i * 9.1 + time * 4) % (lk.d1 - lk.d0));
+        const p = project(cam, worldAt(track, d, lk.lat + lk.width * ((i * 0.37) % 1), 0, 0.03));
+        if (!p) continue;
+        const w = Math.max(ART_PX, Math.round((cam.focal * 1.4) / p.depth / ART_PX) * ART_PX);
+        g.fillStyle = LAKE_GLINT;
+        g.fillRect(snap(p.x) - w / 2, snap(p.y), w, ART_PX);
+      }
+    }
+  }
+  // patchy asphalt and drains along the kerbs, painted flat on the ground
+  for (const pt of street.patches) {
+    if (!nearWindow(pt.d, metres, L, 20, 150)) continue;
+    const q = groundQuad(cam, track, pt.d, pt.lat - 1.5, pt.lat + 1.5, -pt.len / 2, pt.len / 2);
+    if (q) fillPoly(g, q, PATCH, false);
+  }
+  for (const dr of street.drains) {
+    if (!nearWindow(dr.d, metres, L, 20, 150)) continue;
+    const q = groundQuad(cam, track, dr.d, dr.lat - 0.35, dr.lat + 0.35, -1.6, 1.6);
+    if (q) fillPoly(g, q, DRAIN, false);
+  }
+  for (const d of street.crossings) {
+    if (!nearWindow(d, metres, L, 20, 150)) continue;
+    const step = (2 * hw) / 6;
+    for (let k = 0; k < 6; k++) {
+      const q = groundQuad(cam, track, d, -hw + k * step + 0.5, -hw + (k + 1) * step - 0.5, -2.2, 2.2);
+      if (q) fillPoly(g, q, OFFWHITE, false);
+    }
+  }
+  for (const d of street.bumps) {
+    if (!nearWindow(d, metres, L, 20, 150)) continue;
+    const q = groundQuad(cam, track, d, -hw, hw, -0.7, 0.7);
+    if (q) fillPoly(g, q, CREAM, true);
+  }
+  for (const m of street.manholes) {
+    if (!nearWindow(m.d, metres, L, 20, 150)) continue;
+    const p = project(cam, worldAt(track, m.d, m.lat, 0, 0.03));
+    if (!p) continue;
+    const rx = Math.max(ART_PX, Math.round((cam.focal * 0.6) / p.depth / ART_PX) * ART_PX);
+    ellipse(g, p.x, p.y, rx, Math.max(ART_PX, rx / 2), CHARCOAL_2);
+  }
+}
+
+/** A traffic vehicle or a person, built from boxes like the cars and buildings. */
+function actorItems(track: Track, cam: Cam, a: Actor, out: Item[]): void {
+  const fr0 = propFrame(track, a.d, a.lat);
+  const fr: Frame = a.speed < 0 ? { ...fr0, h: fr0.h + Math.PI } : fr0;
+  const box = (b: Partial<Box> & { y: number; color: string; kind: Box['kind']; w: number; h: number; d: number }) =>
+    boxItems(fr, cam, { x: 0, z: 0, ...b }, out);
+  switch (a.kind) {
+    case 'rickshaw':
+      box({ y: 0.2, w: 1.5, h: 0.4, d: 1.2, color: INK, kind: 'tyre' });
+      box({ y: 0.7, w: 1.2, h: 0.9, d: 1.8, color: a.color, kind: 'paint' });
+      box({ y: 1.6, w: 1.4, h: 0.12, d: 2.0, color: INK, kind: 'trim' });
+      break;
+    case 'bus':
+      box({ y: 0.25, w: 2.5, h: 0.5, d: 8, color: INK, kind: 'tyre' });
+      box({ y: 1.7, w: 2.6, h: 2.9, d: 8.4, color: a.color, kind: 'paint' });
+      box({ y: 1.2, w: 2.64, h: 0.25, d: 8.3, color: CREAM, kind: 'trim' });
+      box({ y: 2.4, w: 2.66, h: 0.9, d: 7.6, color: WINDOW_DARK, kind: 'glass' });
+      break;
+    case 'scooter':
+      box({ y: 0.3, w: 0.5, h: 0.5, d: 1.3, color: CHARCOAL, kind: 'trim' });
+      box({ y: 1.0, w: 0.5, h: 0.9, d: 0.4, color: a.color, kind: 'paint' });
+      box({ y: 1.7, w: 0.4, h: 0.4, d: 0.4, color: SKIN, kind: 'paint' });
+      break;
+    case 'cyclist':
+      box({ y: 0.4, w: 0.15, h: 0.8, d: 1.4, color: INK, kind: 'trim' });
+      box({ y: 1.2, w: 0.45, h: 0.9, d: 0.35, color: a.color, kind: 'paint' });
+      box({ y: 1.8, w: 0.4, h: 0.4, d: 0.4, color: SKIN, kind: 'paint' });
+      break;
+    case 'pedestrian':
+      box({ y: 0.9, w: 0.45, h: 1.1, d: 0.35, color: a.color, kind: 'paint' });
+      box({ y: 1.7, w: 0.4, h: 0.4, d: 0.4, color: SKIN, kind: 'paint' });
+      break;
+  }
+}
+
+/** Pumps, the bus stop, hoardings and the roadside poles, only where they are near the player. */
+function fixtureItems(track: Track, cam: Cam, street: Street, metres: number, out: Item[]): void {
+  const near = (d: number) => nearWindow(d, metres, track.length, 20, 150);
+  if (near(street.pump.d)) {
+    const pf = propFrame(track, street.pump.d, street.pump.lat);
+    boxItems(pf, cam, { x: 0, y: 4.4, z: 0, w: 5.5, h: 0.35, d: 3.5, color: BLOSSOM_BASE, kind: 'trim' }, out);
+    boxItems(pf, cam, { x: -2.4, y: 2.1, z: 0, w: 0.25, h: 4.2, d: 0.25, color: CHARCOAL, kind: 'trim' }, out);
+    boxItems(pf, cam, { x: 2.4, y: 2.1, z: 0, w: 0.25, h: 4.2, d: 0.25, color: CHARCOAL, kind: 'trim' }, out);
+    boxItems(pf, cam, { x: -1, y: 0.8, z: 0, w: 0.8, h: 1.6, d: 0.6, color: '#c9473a', kind: 'paint' }, out);
+    boxItems(pf, cam, { x: 1, y: 0.8, z: 0, w: 0.8, h: 1.6, d: 0.6, color: '#c9473a', kind: 'paint' }, out);
+  }
+  if (near(street.busStop.d)) {
+    const bf = propFrame(track, street.busStop.d, street.busStop.lat);
+    boxItems(bf, cam, { x: -1.7, y: 1.2, z: 0, w: 0.15, h: 2.4, d: 0.15, color: INK, kind: 'trim' }, out);
+    boxItems(bf, cam, { x: 1.7, y: 1.2, z: 0, w: 0.15, h: 2.4, d: 0.15, color: INK, kind: 'trim' }, out);
+    boxItems(bf, cam, { x: 0, y: 2.5, z: 0, w: 3.8, h: 0.18, d: 2.0, color: ORANGE, kind: 'trim' }, out);
+    boxItems(bf, cam, { x: 0, y: 1.5, z: -0.9, w: 3.6, h: 1.2, d: 0.15, color: CREAM, kind: 'trim' }, out);
+  }
+  for (const h of street.hoardings) {
+    if (!near(h.d)) continue;
+    const hf = propFrame(track, h.d, h.lat);
+    boxItems(hf, cam, { x: 0, y: 2.8, z: 0, w: 0.25, h: 3, d: 7.5, color: h.color, kind: 'paint' }, out);
+    boxItems(hf, cam, { x: 0, y: 1.2, z: -3, w: 0.2, h: 2.4, d: 0.2, color: INK, kind: 'trim' }, out);
+    boxItems(hf, cam, { x: 0, y: 1.2, z: 3, w: 0.2, h: 2.4, d: 0.2, color: INK, kind: 'trim' }, out);
+  }
+  for (const p of street.poles) {
+    if (near(p.d)) boxItems(propFrame(track, p.d, p.lat), cam, POLE_BOX, out);
+  }
+  // the start banner: two posts and a strip across the road, a short way past the line
+  if (near(START_BANNER_D)) {
+    const sf = propFrame(track, START_BANNER_D, 0);
+    const span = track.halfWidth * 2 + 3;
+    boxItems(sf, cam, { x: -span / 2, y: 3.2, z: 0, w: 0.3, h: 6.4, d: 0.3, color: INK, kind: 'trim' }, out);
+    boxItems(sf, cam, { x: span / 2, y: 3.2, z: 0, w: 0.3, h: 6.4, d: 0.3, color: INK, kind: 'trim' }, out);
+    boxItems(sf, cam, { x: 0, y: 5.6, z: 0, w: span, h: 1.3, d: 0.3, color: ORANGE, kind: 'paint' }, out);
+    boxItems(sf, cam, { x: 0, y: 5.6, z: 0, w: span * 0.9, h: 0.4, d: 0.32, color: CREAM, kind: 'trim' }, out);
+  }
+}
+
+/** Rooftop water tanks, flags and blinking beacons on the buildings. */
+function roofItems(track: Track, cam: Cam, prop: Prop, time: number, out: Item[]): void {
+  const fr = propFrame(track, prop.d, prop.lat);
+  if (prop.seed % 3 === 0) {
+    boxItems(fr, cam, { x: 0, y: prop.h + 0.9, z: -prop.w * 0.25, w: 1.6, h: 1.8, d: 1.6, color: ROOF_TANK, kind: 'paint' }, out);
+  }
+  if (prop.seed % 4 === 1) {
+    const z = prop.w * 0.3;
+    boxItems(fr, cam, { x: 0, y: prop.h + 1.6, z, w: 0.12, h: 3.2, d: 0.12, color: INK, kind: 'trim' }, out);
+    const band = [ORANGE, CREAM, '#4f8c55'][prop.seed % 3];
+    boxItems(fr, cam, { x: 0.7, y: prop.h + 2.9, z, w: 1.3, h: 0.9, d: 0.06, color: band, kind: 'paint' }, out);
+  }
+  if (prop.h > 12 && Math.sin(time * 4 + prop.seed) > 0) {
+    boxItems(fr, cam, { x: 0, y: prop.h + 0.5, z: prop.w * 0.3, w: 0.35, h: 0.35, d: 0.35, color: BEACON, kind: 'light' }, out);
+  }
+}
+
+/** Power wires: one sagging line across the road at each pole, and one along each side. */
+function wireLayer(g: CanvasRenderingContext2D, cam: Cam, track: Track, street: Street, metres: number): void {
+  const L = track.length;
+  g.strokeStyle = INK;
+  g.lineWidth = ART_PX;
+  for (const s of wireSpans(street)) {
+    if (Math.abs(s.b.d - s.a.d) > L / 2) continue;
+    if (!nearWindow(s.a.d, metres, L, 20, 150)) continue;
+    g.beginPath();
+    let started = false;
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const d = s.a.d + (s.b.d - s.a.d) * t;
+      const lat = s.a.lat + (s.b.lat - s.a.lat) * t;
+      const p = project(cam, worldAt(track, d, lat, 0, wireHeight(t)));
+      if (!p) {
+        started = false;
+        continue;
+      }
+      if (started) g.lineTo(p.x, p.y);
+      else g.moveTo(p.x, p.y);
+      started = true;
+    }
+    g.stroke();
+  }
+}
+
+/** Clouds drifting across the sky and a small flock of birds, flapping. */
+function skyLife(g: CanvasRenderingContext2D, W: number, hy: number, time: number): void {
+  for (let c = 0; c < 4; c++) {
+    const span = W + 160;
+    const x = ((c * 0.27 * span + time * (4 + c * 1.5)) % span) - 80;
+    const y = hy * (0.2 + 0.12 * ((c * 7) % 3));
+    const r = 9 + (c % 2) * 4;
+    disc(g, x, y, r, CLOUD);
+    disc(g, x + r * 1.3, y + 3, r * 0.75, CLOUD);
+    disc(g, x - r * 1.1, y + 4, r * 0.6, CLOUD);
+  }
+  const up = [
+    [-3, -2], [-2, -1], [-1, 0], [0, 0], [1, 0], [2, -1], [3, -2],
+  ];
+  const down = [
+    [-3, 0], [-2, 1], [-1, 1], [0, 0], [1, 1], [2, 1], [3, 0],
+  ];
+  const flap = Math.floor(time * 5) % 2 === 0 ? up : down;
+  for (let b = 0; b < 4; b++) {
+    const bx = ((W * 0.15 + time * 14 + b * 38) % (W + 60)) - 30;
+    const by = hy * 0.12 + b * 4 + Math.sin(time + b) * 2;
+    for (const [px, py] of flap) {
+      g.fillStyle = INK;
+      g.fillRect(snap(bx + px * ART_PX * 0.7), snap(by + py * ART_PX * 0.7), ART_PX, ART_PX);
+    }
+  }
+}
+
+/** A hazy skyline of blocks along the horizon, with a beacon blinking on the tallest one. */
+function skyline(g: CanvasRenderingContext2D, W: number, hy: number, time: number): void {
+  const haze = shade(SKY_HAZE, 1.05);
+  let x = 0;
+  let i = 0;
+  let tallest = { x: 0, top: hy };
+  while (x < W + 30) {
+    const w = 14 + ((i * 37) % 13);
+    const h = 10 + ((i * 53) % 29);
+    const top = hy - h;
+    g.fillStyle = i % 2 ? haze : shade(haze, 0.9);
+    g.fillRect(snap(x), snap(top), snap(w) + ART_PX, snap(h) + ART_PX);
+    if (top < tallest.top) tallest = { x: x + w / 2, top };
+    x += w + 4;
+    i++;
+  }
+  if (Math.sin(time * 3) > 0) {
+    g.fillStyle = BEACON;
+    g.fillRect(snap(tallest.x), snap(tallest.top - 6), ART_PX * 2, ART_PX * 2);
+  }
+}
+
+/** Sparks and dust from the rear of the kart while boosting, drawn as single art pixels. */
+function paintSparks(g: CanvasRenderingContext2D, list: Spark[]): void {
+  for (const p of list) {
+    g.fillStyle = p.col;
+    g.fillRect(snap(p.x), snap(p.y), ART_PX, ART_PX);
+  }
 }
 
 /** The third-person chase view: pinhole camera behind the car, horizon near the top third. */
@@ -589,11 +847,22 @@ export function drawChase(
   car: CarDef,
   petals: Petal[],
   npcs: Npc[] = [],
+  feel?: Feel,
 ): void {
   void dpr;
+  const f: Feel = feel ?? { time: 0, dt: 0, boosting: false, hop: 0, shake: 0, sparks: [], street: getStreet(track) };
+  const street = f.street;
+  const L = track.length;
+  CLOCK = f.time;
   pixelPass(ctx, W, H, (g) => {
+    // screen shake moves the whole picture; the fill below keeps the edges covered
+    const shake = shakeOffset(f.shake, f.time, ART_PX);
+    g.translate(shake.x, shake.y);
+    g.fillStyle = GROUND[GROUND.length - 1];
+    g.fillRect(-12, -12, W + 24, H + 24);
+
     const hy = H * 0.38;
-    backdrop(g, W, H, hy);
+    backdrop(g, W, H, hy, f.time);
 
     const F = fwdOf(state.heading);
     const pos: V3 = { x: state.x - F.x * CHASE_BACK, y: state.y - F.y * CHASE_BACK, z: CHASE_HEIGHT };
@@ -601,23 +870,41 @@ export function drawChase(
     const cam = lookCam(pos, target, H * 0.9, W / 2, hy);
 
     drawRoad(g, cam, track, state.index);
+    groundLayer(g, cam, track, street, f.time, state.metres);
 
-    const items: Item[] = [];
-    const L = track.length;
+    // scenery is depth sorted; the karts are painted after it so nothing covers them
+    const scenery: Item[] = [];
     for (const prop of track.props) {
-      let delta = (prop.d - state.metres) % L;
-      if (delta < -L / 2) delta += L;
-      if (delta > L / 2) delta -= L;
-      if (delta < -20 || delta > 150) continue;
-      propItems(track, cam, prop, items);
+      if (!nearWindow(prop.d, state.metres, L, 20, 150)) continue;
+      propItems(track, cam, prop, scenery);
+      if (prop.kind === 'building') roofItems(track, cam, prop, f.time, scenery);
     }
+    fixtureItems(track, cam, street, state.metres, scenery);
+    for (const a of street.actors) {
+      if (nearWindow(a.d, state.metres, L, 20, 120)) actorItems(track, cam, a, scenery);
+    }
+    paintSorted(g, scenery);
+    wireLayer(g, cam, track, street, state.metres);
+
+    const karts: Item[] = [];
     for (const npc of npcs) {
       const ni = carImage(npc.car);
-      if (ni) carItems(ni, npc.car, npc.x, npc.y, relFrame(CHASE_FRAME, npc.heading, state.heading), cam, items);
+      if (ni) carItems(ni, npc.car, npc.x, npc.y, relFrame(CHASE_FRAME, npc.heading, state.heading), cam, karts);
     }
     const img = carImage(car);
-    if (img) carItems(img, car, state.x, state.y, CHASE_FRAME, cam, items);
-    paintSorted(g, items);
+    if (img) carItems(img, car, state.x, state.y, CHASE_FRAME, cam, karts, f.hop);
+    if (f.boosting) {
+      g.fillStyle = OFFWHITE;
+      for (const s of speedStreaks(W, H, f.time, 14)) {
+        g.fillRect(snap(Math.min(s.x0, s.x1)), snap(s.y0), Math.abs(s.x0 - s.x1), ART_PX);
+      }
+    }
+    paintSorted(g, karts);
+
+    const kp = project(cam, { x: state.x, y: state.y, z: 0.4 + f.hop });
+    if (f.boosting && kp) emitSparks(f.sparks, kp.x + Math.sin(f.time * 91) * 6, kp.y + 4, 2, [ORANGE, WINDOW_LIT, OFFWHITE]);
+    stepSparks(f.sparks, f.dt);
+    paintSparks(g, f.sparks);
 
     drawPetals(g, petals);
     edgeFrame(g, W, H);

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { CARS, type CarDef } from '@/game/kart/cars';
 import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
 import { getTrack } from '@/game/kart/track';
+import { getStreet, stepActors } from '@/game/kart/street';
+import { boostTune, hopHeight, stepBoost, stepShake, type Spark } from '@/game/kart/feel';
 import { PaintYard } from './PaintYard';
 import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
@@ -169,6 +171,7 @@ interface Hud {
   lapTime: number | null;
   speed: number;
   offroad: boolean;
+  boost: number;
 }
 
 interface Touch {
@@ -176,16 +179,17 @@ interface Touch {
   brake: boolean;
   left: boolean;
   right: boolean;
+  boost: boolean;
 }
 
 function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLap: number | null; muted: boolean; onGarage: () => void }) {
   const car = CARS[carIndex];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>('chase');
-  const touchRef = useRef<Touch>({ gas: false, brake: false, left: false, right: false });
+  const touchRef = useRef<Touch>({ gas: false, brake: false, left: false, right: false, boost: false });
   const [view, setView] = useState<View>('chase');
   const [restartKey, setRestartKey] = useState(0);
-  const [hud, setHud] = useState<Hud>({ phase: 'countdown', t: 0, lapTime: null, speed: 0, offroad: false });
+  const [hud, setHud] = useState<Hud>({ phase: 'countdown', t: 0, lapTime: null, speed: 0, offroad: false, boost: 1 });
 
   useEffect(() => {
     setSoundMuted(muted);
@@ -213,6 +217,10 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
     const H0 = canvas.clientHeight || 600;
     const petals: Petal[] = makePetals(90, W0, H0);
     const keys = new Set<string>();
+    const street = getStreet(track);
+    const sparks: Spark[] = [];
+    let boostMeter = 1;
+    let shake = 0;
     let hudClock = 0;
     let raf = 0;
     let last = performance.now();
@@ -270,7 +278,13 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
         const hadCp1 = race.cp1;
         const hadCp2 = race.cp2;
         const input = race.phase === 'running' ? readInput() : NO_INPUT;
-        state = stepCar(state, input, tune, track, dt);
+        // boost: Shift, B or the boost pad, while gas is held and the meter has charge
+        const wantBoost = race.phase === 'running' && (keys.has('shift') || keys.has('b') || touchRef.current.boost);
+        const boost = stepBoost(boostMeter, wantBoost, input.gas, dt);
+        boostMeter = boost.meter;
+        state = stepCar(state, input, boostTune(tune, boost.active), track, dt);
+        shake = stepShake(shake, boost.active, dt);
+        const hop = hopHeight(state.metres, street.bumps, track.length);
         tickRace(race, dt);
         passProgress(race, state.metres, track.length);
         if (before !== 'finished' && race.phase === 'finished' && race.lapTime !== null) recordLap(race.lapTime);
@@ -294,7 +308,18 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
         }
 
         stepPetals(petals, dt, W, H, now / 1000, speed);
-        if (viewRef.current === 'chase') drawChase(ctx, W, H, dpr, track, state, car, petals, npcs);
+        stepActors(street.actors, track.length, dt);
+        if (viewRef.current === 'chase') {
+          drawChase(ctx, W, H, dpr, track, state, car, petals, npcs, {
+            time: clock,
+            dt,
+            boosting: boost.active,
+            hop,
+            shake,
+            sparks,
+            street,
+          });
+        }
         else drawTop(ctx, W, H, dpr, track, state, car, petals, npcs);
 
         hudClock += dt;
@@ -306,6 +331,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
             lapTime: race.lapTime,
             speed: Math.round(Math.abs(state.v) * 3.6),
             offroad: state.offroad,
+            boost: boostMeter,
           });
         }
       }
@@ -318,7 +344,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
-      touchRef.current = { gas: false, brake: false, left: false, right: false };
+      touchRef.current = { gas: false, brake: false, left: false, right: false, boost: false };
       alive = false;
       stopEngine();
     };
@@ -363,6 +389,10 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
         <div className="panel px-3 py-1.5 text-right">
           <p className="font-mono text-xl" data-testid="kart-speed">{hud.speed} km/h</p>
           <p className="text-xs text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}</p>
+          <div className="mt-1 h-2 w-24 border border-ink bg-charcoal" aria-label="Boost meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hud.boost * 100)} data-testid="kart-boost">
+            <div className="h-full bg-neon" style={{ width: `${Math.round(hud.boost * 100)}%` }} />
+          </div>
+          <p className="text-[10px] text-olive-soft">Boost [Shift]</p>
         </div>
       </div>
 
@@ -389,7 +419,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
         <div className="panel pointer-events-auto flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
-          <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer.</span>
+          <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer. Shift or B: boost.</span>
           <button type="button" className="btn btn-sm" aria-pressed={view === 'top'} onClick={() => { const n: View = viewRef.current === 'chase' ? 'top' : 'chase'; viewRef.current = n; setView(n); }}>
             {view === 'chase' ? 'Top view [C]' : 'Chase view [C]'}
           </button>
@@ -408,6 +438,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
           <div className="flex flex-col gap-1">
             {pad('gas', 'Gas', 'Gas')}
             {pad('brake', 'Brake', 'Brk')}
+            {pad('boost', 'Boost', 'Boost')}
           </div>
         </div>
       </div>
