@@ -1,14 +1,14 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CARS, type CarDef } from '@/game/kart/cars';
 import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
-import { getTrack } from '@/game/kart/track';
+import { getTrack, type Track } from '@/game/kart/track';
 import { getStreet, stepActors } from '@/game/kart/street';
-import { boostTune, hopHeight, stepBoost, stepShake, type Spark } from '@/game/kart/feel';
+import { boostTune, hopHeight, loopDelta, stepBoost, stepShake, type Spark } from '@/game/kart/feel';
 import { PaintYard } from './PaintYard';
 import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
-import { drawCarPreview, drawChase, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
+import { drawCarPreview, drawChase, drawSide, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
 import { makeNpcs, stepNpcs, type Npc } from '@/game/kart/npc';
 import {
   SKID_COOLDOWN,
@@ -165,6 +165,12 @@ function Garage({ carIndex, bestLap, onRace, onPaint }: { carIndex: number; best
   );
 }
 
+interface Dot {
+  x: number;
+  y: number;
+  me: boolean;
+}
+
 interface Hud {
   phase: Phase;
   t: number;
@@ -172,6 +178,64 @@ interface Hud {
   speed: number;
   offroad: boolean;
   boost: number;
+  place: number;
+  total: number;
+  dots: Dot[];
+}
+
+/** The view names, in the order the C key moves through them. */
+const NEXT_VIEW: Record<View, View> = { side: 'chase', chase: 'top', top: 'side' };
+const VIEW_LABEL: Record<View, string> = { side: '2D side (C)', chase: 'Chase view (C)', top: 'Top view (C)' };
+const VIEW_NAME: Record<View, string> = { side: '2D side', chase: 'chase', top: 'top' };
+
+function ordinal(n: number): string {
+  const suffix = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return `${n}${suffix[(v - 20) % 10] || suffix[v] || 'th'}`;
+}
+
+/** How many karts are ahead of the player on the loop: a kart ahead has a positive gap. */
+function placeOf(state: CarState, npcs: Npc[], length: number): number {
+  let ahead = 0;
+  for (const n of npcs) if (loopDelta(n.metres, state.metres, length) > 0) ahead++;
+  return ahead + 1;
+}
+
+interface MapBox {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+}
+
+function mapBox(track: Track): MapBox {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of track.points) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.06;
+  return { x0: x0 - pad, y0: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 };
+}
+
+/** The track as a small map in the top-right corner, with the karts as dots. */
+function MiniMap({ track, dots }: { track: Track; dots: Dot[] }) {
+  const box = useMemo(() => mapBox(track), [track]);
+  const line = useMemo(() => [...track.points, track.points[0]].map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '), [track]);
+  const r = box.w / 45;
+  return (
+    <svg viewBox={`${box.x0} ${box.y0} ${box.w} ${box.h}`} className="h-24 w-32 text-cream" aria-hidden="true">
+      <polyline points={line} fill="none" stroke="currentColor" strokeWidth={r * 0.9} strokeLinejoin="round" />
+      {dots.map((d, i) => (
+        <circle key={i} cx={d.x} cy={d.y} r={d.me ? r * 1.7 : r} fill={d.me ? '#e8955a' : '#5a7fb0'} />
+      ))}
+    </svg>
+  );
 }
 
 interface Touch {
@@ -185,11 +249,21 @@ interface Touch {
 function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLap: number | null; muted: boolean; onGarage: () => void }) {
   const car = CARS[carIndex];
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const viewRef = useRef<View>('chase');
+  const viewRef = useRef<View>('side');
   const touchRef = useRef<Touch>({ gas: false, brake: false, left: false, right: false, boost: false });
-  const [view, setView] = useState<View>('chase');
+  const [view, setView] = useState<View>('side');
   const [restartKey, setRestartKey] = useState(0);
-  const [hud, setHud] = useState<Hud>({ phase: 'countdown', t: 0, lapTime: null, speed: 0, offroad: false, boost: 1 });
+  const [hud, setHud] = useState<Hud>({
+    phase: 'countdown',
+    t: 0,
+    lapTime: null,
+    speed: 0,
+    offroad: false,
+    boost: 1,
+    place: 1,
+    total: NPC_COUNT + 1,
+    dots: [],
+  });
 
   useEffect(() => {
     setSoundMuted(muted);
@@ -230,7 +304,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       const k = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
       if (k === 'c' && !e.repeat) {
-        const next: View = viewRef.current === 'chase' ? 'top' : 'chase';
+        const next = NEXT_VIEW[viewRef.current];
         viewRef.current = next;
         setView(next);
       } else if (k === 'r' && !e.repeat) {
@@ -309,17 +383,9 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
 
         stepPetals(petals, dt, W, H, now / 1000, speed);
         stepActors(street.actors, track.length, dt);
-        if (viewRef.current === 'chase') {
-          drawChase(ctx, W, H, dpr, track, state, car, petals, npcs, {
-            time: clock,
-            dt,
-            boosting: boost.active,
-            hop,
-            shake,
-            sparks,
-            street,
-          });
-        }
+        const feel = { time: clock, dt, boosting: boost.active, hop, shake, sparks, street };
+        if (viewRef.current === 'side') drawSide(ctx, W, H, dpr, track, state, car, petals, npcs, feel);
+        else if (viewRef.current === 'chase') drawChase(ctx, W, H, dpr, track, state, car, petals, npcs, feel);
         else drawTop(ctx, W, H, dpr, track, state, car, petals, npcs);
 
         hudClock += dt;
@@ -332,6 +398,12 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
             speed: Math.round(Math.abs(state.v) * 3.6),
             offroad: state.offroad,
             boost: boostMeter,
+            place: placeOf(state, npcs, track.length),
+            total: npcs.length + 1,
+            dots: [
+              { x: state.x, y: state.y, me: true },
+              ...npcs.map((n) => ({ x: n.x, y: n.y, me: false })),
+            ],
           });
         }
       }
@@ -373,26 +445,23 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
   );
 
   const lapShown = hud.phase === 'finished' ? hud.lapTime : hud.t;
+  const track = useMemo(() => getTrack(), []);
   const banner =
     hud.phase === 'countdown' ? String(Math.max(1, Math.ceil(COUNTDOWN_SECONDS - hud.t))) : hud.phase === 'running' && hud.t < 0.6 ? 'GO!' : null;
 
   return (
     <div className="relative min-h-0 flex-1">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label={`${car.name} on the cherry blossom road, ${view} view`} />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label={`${car.name} on the cherry blossom road, ${VIEW_NAME[view]} view`} />
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <div className="panel px-3 py-1.5">
-          <p className="font-pixel text-neon">Lap timer</p>
+        <div className="panel px-3 py-1.5" data-testid="kart-place">
+          <p className="font-pixel text-neon">{ordinal(hud.place)}/{hud.total}</p>
+          <p className="text-xs text-olive-soft">Lap 1/1</p>
           <p className="font-mono text-xl" data-testid="kart-lap">{formatLap(lapShown)}</p>
           <p className="text-xs text-olive-soft">Best {formatLap(bestLap)}</p>
         </div>
-        <div className="panel px-3 py-1.5 text-right">
-          <p className="font-mono text-xl" data-testid="kart-speed">{hud.speed} km/h</p>
-          <p className="text-xs text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}</p>
-          <div className="mt-1 h-2 w-24 border border-ink bg-charcoal" aria-label="Boost meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hud.boost * 100)} data-testid="kart-boost">
-            <div className="h-full bg-neon" style={{ width: `${Math.round(hud.boost * 100)}%` }} />
-          </div>
-          <p className="text-[10px] text-olive-soft">Boost [Shift]</p>
+        <div className="panel p-2">
+          <MiniMap track={track} dots={hud.dots} />
         </div>
       </div>
 
@@ -418,17 +487,28 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
-        <div className="panel pointer-events-auto flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
-          <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer. Shift or B: boost.</span>
-          <button type="button" className="btn btn-sm" aria-pressed={view === 'top'} onClick={() => { const n: View = viewRef.current === 'chase' ? 'top' : 'chase'; viewRef.current = n; setView(n); }}>
-            {view === 'chase' ? 'Top view [C]' : 'Chase view [C]'}
-          </button>
-          <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRestartKey((n) => n + 1)}>Restart [R]</button>
-          <button type="button" className="btn btn-sm btn-quiet" onClick={() => playHorn()}>Horn [H]</button>
-          <button type="button" className="btn btn-sm btn-quiet" aria-pressed={muted} onClick={() => setKartMuted(!muted)}>
-            {muted ? 'Sound off [M]' : 'Sound on [M]'}
-          </button>
-          <button type="button" className="btn btn-sm btn-quiet" onClick={() => closeKart()}>Leave [Esc]</button>
+        <div className="pointer-events-auto flex flex-col items-start gap-2">
+          <div className="panel px-3 py-1.5">
+            <p className="font-mono text-xl" data-testid="kart-speed">{hud.speed} km/h</p>
+            <p className="text-xs text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}</p>
+            <div className="mt-1 h-2 w-24 border border-ink bg-charcoal" aria-label="Boost meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hud.boost * 100)} data-testid="kart-boost">
+              <div className="h-full bg-neon" style={{ width: `${Math.round(hud.boost * 100)}%` }} />
+            </div>
+            <p className="text-[10px] text-olive-soft">Boost [Shift]</p>
+          </div>
+          <div className="panel flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
+            <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer. Shift or B: boost.</span>
+            <button type="button" className="btn btn-sm" onClick={() => { const n = NEXT_VIEW[viewRef.current]; viewRef.current = n; setView(n); }}>
+              {VIEW_LABEL[view]}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onGarage}>Garage</button>
+            <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRestartKey((n) => n + 1)}>Restart [R]</button>
+            <button type="button" className="btn btn-sm btn-quiet" onClick={() => playHorn()}>Horn [H]</button>
+            <button type="button" className="btn btn-sm btn-quiet" aria-pressed={muted} onClick={() => setKartMuted(!muted)}>
+              {muted ? 'Sound off [M]' : 'Sound on [M]'}
+            </button>
+            <button type="button" className="btn btn-sm btn-quiet" onClick={() => closeKart()}>Leave [Esc]</button>
+          </div>
         </div>
         <div className="touch-ui pointer-events-auto items-end gap-2">
           <div className="grid grid-cols-2 gap-1">

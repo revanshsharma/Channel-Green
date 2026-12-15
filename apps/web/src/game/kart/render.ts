@@ -6,8 +6,8 @@ import { CHASE_FRAME, FRAME_PX, FRAMES, SPRITE_SCALE, TOP_FRAME, carImage, frame
 import type { Npc } from './npc';
 import type { Prop, Track } from './track';
 import type { CarState } from './physics';
-import { getStreet, nearWindow, wireHeight, wireSpans, type Actor, type Street } from './street';
-import { emitSparks, shakeOffset, speedStreaks, stepSparks, type Spark } from './feel';
+import { WIRE_HEIGHT, getStreet, nearWindow, wireHeight, wireSpans, type Actor, type Street } from './street';
+import { BUMP_HALF, emitSparks, loopDelta, shakeOffset, speedStreaks, stepSparks, type Spark } from './feel';
 
 /**
  * Canvas drawing for the Kart race and the garage preview, in the Channel Green pixel style.
@@ -18,7 +18,7 @@ import { emitSparks, shakeOffset, speedStreaks, stepSparks, type Spark } from '.
  * show the frame for the car's turn, and the top view keeps each car upright while the map turns.
  */
 
-export type View = 'chase' | 'top';
+export type View = 'side' | 'chase' | 'top';
 
 /** Logical (CSS) pixels per art pixel. */
 export const ART_PX = 3;
@@ -903,6 +903,481 @@ export function drawChase(
 
     const kp = project(cam, { x: state.x, y: state.y, z: 0.4 + f.hop });
     if (f.boosting && kp) emitSparks(f.sparks, kp.x + Math.sin(f.time * 91) * 6, kp.y + 4, 2, [ORANGE, WINDOW_LIT, OFFWHITE]);
+    stepSparks(f.sparks, f.dt);
+    paintSparks(g, f.sparks);
+
+    drawPetals(g, petals);
+    edgeFrame(g, W, H);
+  });
+}
+
+/* ---------- the 2D side view: the street seen flat from the side, dusk light ---------- */
+
+const SIDE_SKY = ['#2b2c66', '#3b3d7c', '#52508a', '#6b5591', '#89598f', '#a95f8e', '#cc6e8c', '#e98a86', '#f7a777'];
+const SIDE_CLOUD = '#e9a4b4';
+const SIDE_SKYLINE = ['#8e89a8', '#7c7796'];
+const SIDE_HILL = '#3f6a44';
+const SIDE_HILL_NEAR = '#33593a';
+const SIDE_KERB = '#6f7377';
+const KERB_CREAM = '#f0dcb0';
+const SIDE_ROAD = '#3a3c3f';
+const SIDE_BUMP = '#55585c';
+const SIDE_BUS = '#3f78c2';
+const SIDE_BUS_BODY = '#c94a3a';
+const SIDE_PUMP = '#d9513c';
+const SIDE_GLASS = '#9fd3cf';
+const SIDE_SUN = ['#f2955f', '#ffc98a'];
+const SIDE_TILE: Array<[number, number]> = [[28, 34], [22, 22], [34, 48], [20, 30], [26, 40], [30, 26], [24, 54], [18, 28], [32, 38]];
+const SIDE_TILE_GAP = 3;
+
+/** Maps world distances and lateral offsets onto the side-on screen. */
+interface SideMap {
+  W: number;
+  H: number;
+  L: number;
+  metres: number;
+  /** pixels per metre along the road */
+  S: number;
+  /** screen x of the player's kart */
+  px: number;
+  /** screen y of the road's centre line */
+  mid: number;
+  /** pixels per metre across the road */
+  across: number;
+  /** pixels per metre of height */
+  up: number;
+  /** size of small things relative to a 720 px tall screen */
+  k: number;
+}
+
+/** Wraps v into [0, span). */
+function modp(v: number, span: number): number {
+  return ((v % span) + span) % span;
+}
+
+function sideX(m: SideMap, d: number): number {
+  return m.px + loopDelta(d, m.metres, m.L) * m.S;
+}
+
+function sideY(m: SideMap, lat: number): number {
+  return m.mid - lat * m.across;
+}
+
+function sideSky(g: CanvasRenderingContext2D, m: SideMap, time: number, horizon: number): void {
+  const sh = horizon / SIDE_SKY.length;
+  SIDE_SKY.forEach((c, i) => {
+    g.fillStyle = c;
+    g.fillRect(0, snap(i * sh), m.W, snap(sh) + ART_PX);
+  });
+  disc(g, m.W * 0.8, horizon * 0.5, 30, SIDE_SUN[0]);
+  disc(g, m.W * 0.8, horizon * 0.5, 20, SIDE_SUN[1]);
+  const span = m.W + 200;
+  for (let c = 0; c < 4; c++) {
+    const x = modp(c * 0.29 * span + time * (5 + c) - m.metres * 0.4, span) - 100;
+    const y = horizon * (0.15 + 0.1 * c);
+    disc(g, x, y, 9, SIDE_CLOUD);
+    disc(g, x + 14, y + 3, 7, SIDE_CLOUD);
+    disc(g, x - 12, y + 4, 6, SIDE_CLOUD);
+  }
+}
+
+/** A rolling hill line standing `amp` pixels above `base`, moving slowly with `off`. */
+function sideHillLine(g: CanvasRenderingContext2D, W: number, base: number, off: number, amp: number, col: string): void {
+  g.fillStyle = col;
+  g.beginPath();
+  g.moveTo(0, base + 4);
+  for (let x = 0; x <= W + 8; x += 8) {
+    const u = x + off;
+    g.lineTo(x, base - amp * (0.55 + 0.3 * Math.sin(u * 0.021) + 0.15 * Math.sin(u * 0.057 + 1)));
+  }
+  g.lineTo(W + 8, base + 4);
+  g.closePath();
+  g.fill();
+}
+
+/** The lilac city skyline behind the trees, a fixed tile of blocks repeated with a slow scroll. */
+function sideSkyline(g: CanvasRenderingContext2D, m: SideMap, base: number, off: number): void {
+  const total = SIDE_TILE.reduce((s, [w]) => s + w + SIDE_TILE_GAP, 0);
+  for (let x0 = -modp(off, total); x0 < m.W; x0 += total) {
+    let x = x0;
+    SIDE_TILE.forEach(([w, h], i) => {
+      g.fillStyle = SIDE_SKYLINE[i % 2];
+      g.fillRect(snap(x), snap(base - h), w, h);
+      for (let yy = base - h + 5; yy < base - 4; yy += 6) {
+        for (let xx = x + 4; xx < x + w - 4; xx += 6) {
+          if ((Math.round(xx + yy) + i) % 5 === 0) {
+            g.fillStyle = WINDOW_LIT;
+            g.fillRect(snap(xx), snap(yy), ART_PX, ART_PX);
+          }
+        }
+      }
+      x += w + SIDE_TILE_GAP;
+    });
+  }
+}
+
+/** A warm brick block on the far side, with a small MPEB board on some of them. */
+function sideBuilding(g: CanvasRenderingContext2D, m: SideMap, prop: Prop, base: number): void {
+  const x = sideX(m, prop.d);
+  const h = Math.min(prop.h * m.up, m.H * 0.42);
+  const img = buildingImage(buildingVariant(prop.seed), 'front');
+  if (img && img.naturalHeight > 0) {
+    const w = (h * img.naturalWidth) / img.naturalHeight;
+    g.drawImage(img, snap(x - w / 2), snap(base - h), Math.round(w), Math.round(h));
+  } else {
+    const w = Math.max(24 * m.k, prop.w * m.S);
+    g.fillStyle = prop.color;
+    g.fillRect(snap(x - w / 2), snap(base - h), Math.round(w), Math.round(h));
+    g.fillStyle = WINDOW_LIT;
+    for (let yy = base - h + 8; yy < base - 8; yy += 14) {
+      for (let xx = x - w / 2 + 6; xx < x + w / 2 - 6; xx += 12) g.fillRect(snap(xx), snap(yy), ART_PX * 2, ART_PX * 2);
+    }
+  }
+  if (prop.seed % 3 === 0) {
+    const sw = 44 * m.k;
+    const sh = 13 * m.k;
+    const sy = base - h + 10 * m.k;
+    g.fillStyle = ORANGE_DEEP;
+    g.fillRect(snap(x - sw / 2), snap(sy), Math.round(sw), Math.round(sh));
+    g.fillStyle = CREAM;
+    g.font = `bold ${Math.round(9 * m.k)}px monospace`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('MPEB', snap(x), snap(sy + sh / 2));
+    g.textAlign = 'start';
+    g.textBaseline = 'alphabetic';
+  }
+}
+
+/** The lake behind the kerb, with glints that slide along it. */
+function sideLake(g: CanvasRenderingContext2D, m: SideMap, street: Street, time: number, roadTop: number): void {
+  const lake = street.lake;
+  const x0 = sideX(m, lake.d0);
+  const x1 = sideX(m, lake.d1);
+  if (x1 < 0 || x0 > m.W) return;
+  const bottom = roadTop - 22 * m.k;
+  const top = bottom - m.H * 0.085;
+  const a = Math.max(0, x0);
+  const b = Math.min(m.W, x1);
+  g.fillStyle = LAKE;
+  g.fillRect(snap(a), snap(top), Math.round(b - a), Math.round(bottom - top));
+  g.fillStyle = LAKE_GLINT;
+  const span = Math.max(1, b - a - 24);
+  for (let r = 0; r < 6; r++) {
+    const y = top + 6 + r * ((bottom - top - 10) / 6);
+    const x = a + 8 + modp(time * (8 + r) + r * 53, span);
+    g.fillRect(snap(x), snap(y), ART_PX * 4, ART_PX);
+  }
+}
+
+/** The kerb with orange and cream stripes, then the asphalt. */
+function sideRoad(g: CanvasRenderingContext2D, m: SideMap, span: { behind: number; ahead: number }, roadTop: number): void {
+  const kTop = roadTop - 20 * m.k;
+  g.fillStyle = SIDE_KERB;
+  g.fillRect(0, snap(kTop), m.W, snap(roadTop - kTop) + ART_PX);
+  for (let d = Math.floor((m.metres - span.behind) / 2) * 2; d <= m.metres + span.ahead; d += 2) {
+    g.fillStyle = Math.abs(d / 2) % 2 ? KERB_CREAM : ORANGE;
+    g.fillRect(snap(sideX(m, d)), snap(kTop), Math.ceil(2 * m.S), snap(roadTop - kTop));
+  }
+  g.fillStyle = SIDE_ROAD;
+  g.fillRect(0, snap(roadTop), m.W, m.H - roadTop + ART_PX);
+}
+
+/** Dashes, tar patches, manholes, drains, bumps and the zebra crossings on the asphalt. */
+function sideMarkings(g: CanvasRenderingContext2D, m: SideMap, street: Street, span: { behind: number; ahead: number }, roadTop: number): void {
+  g.fillStyle = OFFWHITE;
+  for (let d = Math.floor((m.metres - span.behind) / 6) * 6; d <= m.metres + span.ahead; d += 6) {
+    g.fillRect(snap(sideX(m, d)), snap(m.mid), Math.round(2.6 * m.S), ART_PX);
+  }
+  for (const p of street.patches) {
+    if (!nearWindow(p.d, m.metres, m.L, span.behind, span.ahead)) continue;
+    g.fillStyle = PATCH;
+    g.fillRect(snap(sideX(m, p.d)), snap(sideY(m, p.lat)), Math.round(p.len * m.S), ART_PX * 2);
+  }
+  for (const s of street.manholes) {
+    if (!nearWindow(s.d, m.metres, m.L, span.behind, span.ahead)) continue;
+    ellipse(g, sideX(m, s.d), sideY(m, s.lat), 6 * m.k, 2.4 * m.k, DRAIN);
+  }
+  for (const s of street.drains) {
+    if (!nearWindow(s.d, m.metres, m.L, span.behind, span.ahead)) continue;
+    g.fillStyle = DRAIN;
+    g.fillRect(snap(sideX(m, s.d) - 3 * m.k), snap(roadTop), Math.round(6 * m.k), ART_PX);
+  }
+  for (const d of street.bumps) {
+    if (!nearWindow(d, m.metres, m.L, span.behind, span.ahead)) continue;
+    g.fillStyle = SIDE_BUMP;
+    g.fillRect(snap(sideX(m, d) - BUMP_HALF * m.S), snap(roadTop + 2 * m.k), Math.round(2 * BUMP_HALF * m.S), snap(6 * m.k));
+  }
+  for (const d of street.crossings) {
+    if (!nearWindow(d, m.metres, m.L, span.behind, span.ahead)) continue;
+    const w = 3.2 * m.S;
+    const x0 = sideX(m, d) - w / 2;
+    g.fillStyle = OFFWHITE;
+    for (let i = 0; i < 6; i++) g.fillRect(snap(x0 + (i * w) / 6), snap(roadTop + 4 * m.k), Math.round(w / 12), snap(m.H - roadTop));
+  }
+}
+
+/** Side-on kart: a painted body, a glass cabin, two wheels and lamps. Its bottom sits on `base`. */
+function sideKart(g: CanvasRenderingContext2D, car: CarDef, cx: number, base: number, m: SideMap): void {
+  const k = m.k;
+  const Lw = Math.round(car.length * m.S);
+  const r = 11 * k;
+  const x0 = cx - Lw / 2;
+  const x1 = cx + Lw / 2;
+  const bodyTop = base - r * 3.1;
+  const bodyBot = base - r * 0.9;
+  const cA = cx + car.cabin[0] * m.S;
+  const cB = cx + car.cabin[1] * m.S;
+  const inset = (cB - cA) * 0.18;
+  const roofY = bodyTop - r * 1.6;
+  fillPoly(g, [{ x: cA, y: bodyTop }, { x: cA + inset, y: roofY }, { x: cB - inset, y: roofY }, { x: cB, y: bodyTop }], shade(car.paint, 0.9));
+  fillPoly(g, [{ x: cA + 3 * k, y: bodyTop - 2 * k }, { x: cA + inset + 2 * k, y: roofY + 3 * k }, { x: cB - inset - 2 * k, y: roofY + 3 * k }, { x: cB - 3 * k, y: bodyTop - 2 * k }], SIDE_GLASS, false);
+  g.fillStyle = car.paint;
+  g.fillRect(snap(x0), snap(bodyTop), Lw, snap(bodyBot - bodyTop));
+  g.fillStyle = shade(car.paint, 0.7);
+  g.fillRect(snap(x0), snap(bodyBot - 3 * k), Lw, snap(3 * k));
+  g.fillStyle = LAMP_LIGHT;
+  g.fillRect(snap(x1 - 3 * k), snap(bodyTop + 4 * k), Math.round(3 * k), Math.round(3 * k));
+  g.fillStyle = BEACON;
+  g.fillRect(snap(x0), snap(bodyTop + 4 * k), Math.round(2 * k), Math.round(3 * k));
+  disc(g, cx - Lw * 0.32, base - r, r, INK);
+  disc(g, cx + Lw * 0.32, base - r, r, INK);
+  disc(g, cx - Lw * 0.32, base - r, r * 0.45, CREAM);
+  disc(g, cx + Lw * 0.32, base - r, r * 0.45, CREAM);
+}
+
+/** Pixel people, cyclists, scooters, rickshaws and the bus, standing on `base`. */
+function sideActor(g: CanvasRenderingContext2D, a: Actor, x: number, base: number, k: number): void {
+  if (a.kind === 'bus') {
+    g.fillStyle = SIDE_BUS_BODY;
+    g.fillRect(snap(x - 34 * k), snap(base - 44 * k), Math.round(68 * k), Math.round(36 * k));
+    g.fillStyle = SIDE_GLASS;
+    for (let i = 0; i < 5; i++) g.fillRect(snap(x - 30 * k + i * 12 * k), snap(base - 38 * k), Math.round(8 * k), Math.round(10 * k));
+    disc(g, x - 20 * k, base - 5 * k, 5 * k, INK);
+    disc(g, x + 20 * k, base - 5 * k, 5 * k, INK);
+    return;
+  }
+  if (a.kind === 'pedestrian') {
+    disc(g, x, base - 22 * k, 3.5 * k, SKIN);
+    g.fillStyle = a.color;
+    g.fillRect(snap(x - 3 * k), snap(base - 18 * k), Math.round(6 * k), Math.round(10 * k));
+    g.fillStyle = CHARCOAL;
+    g.fillRect(snap(x - 3 * k), snap(base - 8 * k), Math.round(2.5 * k), Math.round(8 * k));
+    g.fillRect(snap(x + 0.5 * k), snap(base - 8 * k), Math.round(2.5 * k), Math.round(8 * k));
+    return;
+  }
+  if (a.kind === 'cyclist') {
+    disc(g, x - 7 * k, base - 5 * k, 5 * k, INK);
+    disc(g, x + 7 * k, base - 5 * k, 5 * k, INK);
+    g.fillStyle = CHARCOAL;
+    g.fillRect(snap(x - 7 * k), snap(base - 12 * k), Math.round(14 * k), Math.round(2 * k));
+    disc(g, x, base - 27 * k, 3.5 * k, SKIN);
+    g.fillStyle = a.color;
+    g.fillRect(snap(x - 3 * k), snap(base - 24 * k), Math.round(6 * k), Math.round(10 * k));
+    return;
+  }
+  if (a.kind === 'scooter') {
+    disc(g, x - 7 * k, base - 4 * k, 4 * k, INK);
+    disc(g, x + 7 * k, base - 4 * k, 4 * k, INK);
+    g.fillStyle = a.color;
+    g.fillRect(snap(x - 7 * k), snap(base - 12 * k), Math.round(14 * k), Math.round(4 * k));
+    disc(g, x, base - 20 * k, 3.5 * k, SKIN);
+    return;
+  }
+  // rickshaw: a coloured cab under an orange canopy
+  disc(g, x - 8 * k, base - 4.5 * k, 4.5 * k, INK);
+  disc(g, x + 8 * k, base - 4.5 * k, 4.5 * k, INK);
+  g.fillStyle = a.color;
+  g.fillRect(snap(x - 12 * k), snap(base - 14 * k), Math.round(24 * k), Math.round(9 * k));
+  g.fillStyle = ORANGE;
+  g.fillRect(snap(x - 13 * k), snap(base - 20 * k), Math.round(26 * k), Math.round(4 * k));
+}
+
+/** The side view: a flat dusk street with the karts in it, drawn in the same pixel style. */
+export function drawSide(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  dpr: number,
+  track: Track,
+  state: CarState,
+  car: CarDef,
+  petals: Petal[],
+  npcs: Npc[] = [],
+  feel?: Feel,
+): void {
+  void dpr;
+  const f: Feel = feel ?? { time: 0, dt: 0, boosting: false, hop: 0, shake: 0, sparks: [], street: getStreet(track) };
+  const street = f.street;
+  const L = track.length;
+  CLOCK = f.time;
+  const k = H / 720;
+  const m: SideMap = {
+    W,
+    H,
+    L,
+    metres: state.metres,
+    S: W / 62,
+    px: W * 0.36,
+    mid: H * 0.8,
+    across: H * 0.021,
+    up: H * 0.011,
+    k,
+  };
+  const span = { behind: m.px / m.S + 10, ahead: (W - m.px) / m.S + 10 };
+  const horizon = H * 0.56;
+  const roadTop = m.mid - track.halfWidth * m.across - 6 * k;
+  pixelPass(ctx, W, H, (g) => {
+    const shake = shakeOffset(f.shake, f.time, ART_PX);
+    g.translate(shake.x, shake.y);
+    g.fillStyle = SIDE_ROAD;
+    g.fillRect(-12, -12, W + 24, H + 24);
+
+    sideSky(g, m, f.time, horizon);
+    sideHillLine(g, W, horizon, state.metres * m.S * 0.1, 24 * k, SIDE_HILL);
+    sideSkyline(g, m, horizon - 6 * k, state.metres * m.S * 0.25);
+    sideHillLine(g, W, horizon + 14 * k, state.metres * m.S * 0.4, 16 * k, SIDE_HILL_NEAR);
+
+    for (const prop of track.props) {
+      if (prop.kind === 'building' && nearWindow(prop.d, m.metres, L, span.behind, span.ahead)) sideBuilding(g, m, prop, horizon + 20 * k);
+    }
+    sideLake(g, m, street, f.time, roadTop);
+    sideRoad(g, m, span, roadTop);
+    sideMarkings(g, m, street, span, roadTop);
+
+    // everything that stands on or beside the road is depth sorted, nearest painted last
+    const scenery: Item[] = [];
+    const inView = (d: number) => nearWindow(d, m.metres, L, span.behind, span.ahead);
+    for (const prop of track.props) {
+      if (!inView(prop.d)) continue;
+      const base = sideY(m, prop.lat);
+      const x = sideX(m, prop.d);
+      if (prop.kind === 'tree' || prop.kind === 'blossom') {
+        const img = treeArt(treeKindFor(prop.kind === 'blossom', prop.seed));
+        const w = Math.max(24 * k, prop.w * m.S * 1.1);
+        const h = (w * img.height) / img.width;
+        scenery.push({
+          depth: -base,
+          paint: (gg) => {
+            ellipse(gg, x, base, w * 0.42, 3 * k, SHADOW);
+            gg.drawImage(img, snap(x - w / 2), snap(base - h), Math.round(w), Math.round(h));
+          },
+        });
+      } else if (prop.kind === 'lamp') {
+        const top = base - prop.h * m.up;
+        scenery.push({
+          depth: -base,
+          paint: (gg) => {
+            gg.fillStyle = INK;
+            gg.fillRect(snap(x - ART_PX / 2), snap(top), ART_PX, Math.round(base - top));
+            gg.fillStyle = LAMP_LIGHT;
+            gg.fillRect(snap(x - 3 * k), snap(top), Math.round(6 * k), ART_PX);
+          },
+        });
+      }
+    }
+    for (const pole of street.poles) {
+      if (!inView(pole.d)) continue;
+      const base = sideY(m, pole.lat);
+      const x = sideX(m, pole.d);
+      const top = base - WIRE_HEIGHT * m.up;
+      scenery.push({
+        depth: -base,
+        paint: (gg) => {
+          gg.fillStyle = INK;
+          gg.fillRect(snap(x - ART_PX / 2), snap(top), ART_PX, Math.round(base - top));
+        },
+      });
+    }
+    for (const hd of street.hoardings) {
+      if (!inView(hd.d)) continue;
+      const base = sideY(m, hd.lat);
+      const x = sideX(m, hd.d);
+      scenery.push({
+        depth: -base,
+        paint: (gg) => {
+          gg.fillStyle = INK;
+          gg.fillRect(snap(x - 24 * k), snap(base - 22 * k), ART_PX, Math.round(22 * k));
+          gg.fillRect(snap(x + 22 * k), snap(base - 22 * k), ART_PX, Math.round(22 * k));
+          gg.fillStyle = hd.color;
+          gg.fillRect(snap(x - 26 * k), snap(base - 44 * k), Math.round(52 * k), Math.round(22 * k));
+        },
+      });
+    }
+    if (inView(street.pump.d)) {
+      const base = sideY(m, street.pump.lat);
+      const x = sideX(m, street.pump.d);
+      scenery.push({
+        depth: -base,
+        paint: (gg) => {
+          gg.fillStyle = SIDE_PUMP;
+          gg.fillRect(snap(x - 5 * k), snap(base - 26 * k), Math.round(10 * k), Math.round(26 * k));
+          gg.fillStyle = CREAM;
+          gg.fillRect(snap(x - 5 * k), snap(base - 26 * k), Math.round(10 * k), Math.round(4 * k));
+        },
+      });
+    }
+    if (inView(street.busStop.d)) {
+      const base = sideY(m, street.busStop.lat);
+      const x = sideX(m, street.busStop.d);
+      scenery.push({
+        depth: -base,
+        paint: (gg) => {
+          gg.fillStyle = INK;
+          gg.fillRect(snap(x - 18 * k), snap(base - 30 * k), ART_PX, Math.round(30 * k));
+          gg.fillRect(snap(x + 16 * k), snap(base - 30 * k), ART_PX, Math.round(30 * k));
+          gg.fillStyle = SIDE_BUS;
+          gg.fillRect(snap(x - 20 * k), snap(base - 34 * k), Math.round(40 * k), Math.round(4 * k));
+          gg.fillRect(snap(x - 14 * k), snap(base - 10 * k), Math.round(28 * k), Math.round(3 * k));
+        },
+      });
+    }
+    for (const a of street.actors) {
+      if (!inView(a.d)) continue;
+      const base = sideY(m, a.lat);
+      const x = sideX(m, a.d);
+      scenery.push({ depth: -base, paint: (gg) => sideActor(gg, a, x, base, k) });
+    }
+    paintSorted(g, scenery);
+
+    // the overhead wires sag between the poles, above the scenery and below the karts
+    g.strokeStyle = INK;
+    g.lineWidth = Math.max(1, 1.5 * k);
+    for (const sp of wireSpans(street)) {
+      const ax = sideX(m, sp.a.d);
+      const bx = sideX(m, sp.b.d);
+      if (Math.abs(ax - bx) < 2 || (ax < -40 && bx < -40) || (ax > W + 40 && bx > W + 40)) continue;
+      const ay = sideY(m, sp.a.lat) - WIRE_HEIGHT * m.up;
+      const by = sideY(m, sp.b.lat) - WIRE_HEIGHT * m.up;
+      g.beginPath();
+      for (let s = 0; s <= 8; s++) {
+        const t = s / 8;
+        const x = ax + (bx - ax) * t;
+        const y = ay + (by - ay) * t + 1.1 * m.up * Math.sin(Math.PI * t);
+        if (s === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+
+    // karts last, so nothing covers them
+    const karts: Item[] = [];
+    for (const npc of npcs) {
+      if (!inView(npc.metres)) continue;
+      const base = sideY(m, npc.lane);
+      const cx = sideX(m, npc.metres);
+      karts.push({ depth: -base, paint: (gg) => sideKart(gg, npc.car, cx, base, m) });
+    }
+    const playerBase = sideY(m, state.lateral) - f.hop * m.up * 2;
+    karts.push({ depth: -playerBase, paint: (gg) => sideKart(gg, car, m.px, playerBase, m) });
+    if (f.boosting) {
+      g.fillStyle = OFFWHITE;
+      for (const s of speedStreaks(W, H, f.time, 14)) {
+        g.fillRect(snap(Math.min(s.x0, s.x1)), snap(s.y0), Math.abs(s.x0 - s.x1), ART_PX);
+      }
+    }
+    paintSorted(g, karts);
+    if (f.boosting) emitSparks(f.sparks, m.px - (car.length * m.S) / 2, playerBase - 2 * k, 2, [ORANGE, WINDOW_LIT, OFFWHITE]);
     stepSparks(f.sparks, f.dt);
     paintSparks(g, f.sparks);
 
