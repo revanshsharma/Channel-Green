@@ -7,7 +7,18 @@ import type { Npc } from './npc';
 import type { Prop, Track } from './track';
 import type { CarState } from './physics';
 import { WIRE_HEIGHT, getStreet, nearWindow, wireHeight, wireSpans, type Actor, type Street } from './street';
-import { BUMP_HALF, emitSparks, loopDelta, shakeOffset, speedStreaks, stepSparks, type Spark } from './feel';
+import {
+  BIRD_COUNT,
+  BUMP_HALF,
+  birdFlight,
+  emitSparks,
+  loopDelta,
+  shakeOffset,
+  speedStreaks,
+  stepSparks,
+  swayOffset,
+  type Spark,
+} from './feel';
 
 /**
  * Canvas drawing for the Kart race and the garage preview, in the Channel Green pixel style.
@@ -1246,6 +1257,41 @@ function sideActor(g: CanvasRenderingContext2D, a: Actor, x: number, base: numbe
 }
 
 /** The side view: a flat dusk street with the karts in it, drawn in the same pixel style. */
+/**
+ * Draws a tree sprite bent by the breeze: the foot stays put and the crown moves most.
+ * The sprite is cut into thin horizontal slices, each shifted by whole art pixels.
+ */
+function swayTree(g: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, base: number, w: number, h: number, time: number, phase: number): void {
+  const scale = w / img.width;
+  const rows = 4;
+  for (let sy = 0; sy < img.height; sy += rows) {
+    const sh = Math.min(rows, img.height - sy);
+    const height = 1 - (sy + sh / 2) / img.height;
+    const dx = Math.round(swayOffset(time, phase, height)) * ART_PX;
+    const dy = base - h + sy * scale;
+    g.drawImage(img, 0, sy, img.width, sh, snap(x - w / 2) + dx, snap(dy), Math.round(w), Math.max(1, Math.round(sh * scale)));
+  }
+}
+
+/** A small flock of pixel birds drifting across the sky. */
+function sideBirds(g: CanvasRenderingContext2D, W: number, H: number, time: number): void {
+  for (let i = 0; i < BIRD_COUNT; i++) {
+    const b = birdFlight(time, i);
+    const cx = snap(b.x * W);
+    const cy = snap(b.y * H);
+    const tips = b.wing === 0 ? -1 : 1;
+    g.fillStyle = INK;
+    const cells: Array<[number, number]> = [
+      [-2, tips],
+      [-1, 0],
+      [0, 0],
+      [1, 0],
+      [2, tips],
+    ];
+    for (const [dx, dy] of cells) g.fillRect(cx + dx * ART_PX, cy + dy * ART_PX, ART_PX, ART_PX);
+  }
+}
+
 export function drawSide(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1292,6 +1338,7 @@ export function drawSide(
     sideSky(g, m, f.time, horizon);
     sideHillLine(g, W, horizon, state.metres * m.S * 0.1, 110 * k, SIDE_HILL);
     sideSkyline(g, m, horizon, state.metres * m.S * 0.25);
+    sideBirds(g, W, H, f.time);
     sideHillLine(g, W, horizon + 4 * k, state.metres * m.S * 0.4, 8 * k, SIDE_HILL_NEAR);
 
     for (const prop of track.props) {
@@ -1312,11 +1359,12 @@ export function drawSide(
         const img = treeArt(treeKindFor(prop.kind === 'blossom', prop.seed));
         const w = Math.max(24 * k, prop.w * m.S * 1.1);
         const h = (w * img.height) / img.width;
+        const phase = prop.seed * 0.9;
         scenery.push({
           depth: -base,
           paint: (gg) => {
             ellipse(gg, x, base, w * 0.42, 3 * k, SHADOW);
-            gg.drawImage(img, snap(x - w / 2), snap(base - h), Math.round(w), Math.round(h));
+            swayTree(gg, img, x, base, w, h, f.time, phase);
           },
         });
       } else if (prop.kind === 'lamp') {
@@ -1366,10 +1414,18 @@ export function drawSide(
       scenery.push({
         depth: -base,
         paint: (gg) => {
+          // a pump with a lit price panel, a nozzle and a hose hanging down
+          gg.fillStyle = INK;
+          gg.fillRect(snap(x - 8 * k), snap(base - 1 * k), Math.round(16 * k), ART_PX);
           gg.fillStyle = SIDE_PUMP;
-          gg.fillRect(snap(x - 5 * k), snap(base - 26 * k), Math.round(10 * k), Math.round(26 * k));
+          gg.fillRect(snap(x - 7 * k), snap(base - 34 * k), Math.round(14 * k), Math.round(33 * k));
           gg.fillStyle = CREAM;
-          gg.fillRect(snap(x - 5 * k), snap(base - 26 * k), Math.round(10 * k), Math.round(4 * k));
+          gg.fillRect(snap(x - 7 * k), snap(base - 34 * k), Math.round(14 * k), Math.round(4 * k));
+          gg.fillStyle = SIDE_GLASS;
+          gg.fillRect(snap(x - 4 * k), snap(base - 27 * k), Math.round(8 * k), Math.round(6 * k));
+          gg.fillStyle = INK;
+          gg.fillRect(snap(x + 7 * k), snap(base - 18 * k), ART_PX, Math.round(12 * k));
+          gg.fillRect(snap(x + 7 * k), snap(base - 6 * k), Math.round(4 * k), ART_PX);
         },
       });
     }

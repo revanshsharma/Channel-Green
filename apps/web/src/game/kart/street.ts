@@ -133,6 +133,15 @@ function build(track: Track): Street {
       seed: 60 + k,
     });
   }
+  // one bus runs the other way along the far kerb, after the rest so their spots stay the same
+  actors.push({
+    kind: 'bus',
+    d: Math.round((rand() * L) / 2) * 2,
+    lat: -(kb + 2.6),
+    speed: 6 + rand() * 2,
+    color: '#3f78c2',
+    seed: 80,
+  });
   return { crossings, bumps, manholes, lake, poles, pump, busStop, cafe, hoardings, drains, patches, actors };
 }
 

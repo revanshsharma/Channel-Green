@@ -144,3 +144,34 @@ export function speedStreaks(W: number, H: number, time: number, count: number):
   }
   return out;
 }
+
+/**
+ * Sideways bend of a tree at a point on its height, in art pixels.
+ * 0 at the trunk foot (the trunk stays put), growing towards the crown.
+ * `height` runs from 0 (foot) to 1 (top of the crown).
+ */
+export function swayOffset(time: number, phase: number, height: number): number {
+  const h = Math.min(1, Math.max(0, height));
+  return Math.sin(time * 1.6 + phase + h * 0.7) * 1.5 * h * h;
+}
+
+export interface Bird {
+  /** across the sky, 0 at the left edge to 1 at the right */
+  x: number;
+  /** down the sky, 0 at the top to 1 at the bottom */
+  y: number;
+  /** 0 wings up, 1 wings down */
+  wing: 0 | 1;
+}
+
+/** Where bird `index` of a small flock is, at `time` seconds. Birds drift left to right and wrap. */
+export function birdFlight(time: number, index: number): Bird {
+  const speed = 0.012 + (index % 3) * 0.005;
+  const x = (((index * 0.37 + time * speed) % 1) + 1) % 1;
+  const y = 0.1 + ((index * 0.173) % 1) * 0.16;
+  const wing = (Math.floor(time * 3 + index) % 2 === 0 ? 0 : 1) as 0 | 1;
+  return { x, y, wing };
+}
+
+/** How many birds fly in the sky. */
+export const BIRD_COUNT = 5;

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { getTrack } from './track';
 import { getStreet, nearWindow, stepActors, wireHeight, wireSpans, POLE_EVERY } from './street';
 import {
+  BIRD_COUNT,
+  birdFlight,
+  swayOffset,
   BOOST_ACCEL,
   BOOST_SPEED,
   BUMP_HEIGHT,
@@ -169,6 +172,17 @@ describe('street', () => {
     expect(parked[0].d).toBe(30);
   });
 
+  it('runs one bus the other way along the far kerb', () => {
+    const s = getStreet(track);
+    const buses = s.actors.filter((a) => a.kind === 'bus');
+    expect(buses.length).toBe(1);
+    const bus = buses[0];
+    expect(Math.abs(bus.lat)).toBeGreaterThan(track.halfWidth + track.kerb);
+    expect(Math.sign(bus.speed)).toBe(-Math.sign(s.actors.find((a) => a.kind === 'scooter')!.speed));
+    expect(bus.d).toBeGreaterThanOrEqual(0);
+    expect(bus.d).toBeLessThan(track.length);
+  });
+
   it('sags wires in the middle and builds spans between poles', () => {
     expect(wireHeight(0)).toBeGreaterThan(wireHeight(0.5));
     const s = getStreet(track);
@@ -184,3 +198,44 @@ describe('street', () => {
     expect(nearWindow(70, 100, 1000, 20, 150)).toBe(false);
   });
 });
+
+describe('tree sway and birds', () => {
+  it('keeps the trunk foot still and bends the crown more than the middle', () => {
+    for (const t of [0, 1.3, 7.9]) {
+      expect(swayOffset(t, 2, 0)).toBeCloseTo(0, 9);
+      expect(Math.abs(swayOffset(t, 2, 1))).toBeLessThanOrEqual(1.5 + 1e-9);
+    }
+    let mid = 0;
+    let top = 0;
+    for (let t = 0; t < 20; t += 0.05) {
+      mid = Math.max(mid, Math.abs(swayOffset(t, 0, 0.5)));
+      top = Math.max(top, Math.abs(swayOffset(t, 0, 1)));
+    }
+    expect(top).toBeGreaterThan(mid);
+    expect(top).toBeGreaterThan(0.5);
+  });
+
+  it('moves the sway over time and differs between trees', () => {
+    expect(swayOffset(0, 0, 1)).not.toBeCloseTo(swayOffset(0.6, 0, 1), 3);
+    expect(swayOffset(1, 0, 1)).not.toBeCloseTo(swayOffset(1, 2, 1), 3);
+  });
+
+  it('flies a small flock across the sky, inside the frame, and wraps around', () => {
+    expect(BIRD_COUNT).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < BIRD_COUNT; i++) {
+      for (const t of [0, 4, 90, 333.3]) {
+        const b = birdFlight(t, i);
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.x).toBeLessThan(1);
+        expect(b.y).toBeGreaterThan(0);
+        expect(b.y).toBeLessThan(0.3);
+        expect([0, 1]).toContain(b.wing);
+      }
+      expect(birdFlight(0, i).x).not.toBeCloseTo(birdFlight(1, i).x, 3);
+    }
+    const before = birdFlight(10, 0).x;
+    const later = birdFlight(10.01, 0).x;
+    expect(later).toBeGreaterThan(before);
+  });
+});
+
