@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { BRAND } from '@channel-green/shared';
 import { audio } from '@/game/audio';
 import { registry } from '@/lib/registry';
+import { GuideIntro } from '../guide/GuideIntro';
 import { HeroScene } from './HeroScene';
 import { MapThumb } from './MapThumb';
 
@@ -64,6 +65,7 @@ export function Landing() {
   return (
     <main id="main" tabIndex={-1}>
       <a href="#about" className="skip-link">Skip to the story</a>
+      <GuideIntro />
       {entering && (
         <div className="fixed inset-0 z-50 bg-forest-deep grid place-items-center" role="status" aria-live="polite">
           <div className="text-center">
