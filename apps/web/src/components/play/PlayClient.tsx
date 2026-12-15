@@ -8,6 +8,7 @@ import { audio } from '@/game/audio';
 import { Gate } from './Gate';
 import { GameCanvas } from './GameCanvas';
 import { Hud } from './Hud';
+import { PlayGuide } from '../guide/PlayGuide';
 import { MoodOverlay } from './MoodOverlay';
 
 export function PlayClient() {
@@ -54,6 +55,7 @@ function World({ profile }: { profile: LocalProfile }) {
         <GameCanvas session={boot.session} controls={boot.controls} />
         <MoodOverlay />
         <Hud controls={boot.controls} />
+        <PlayGuide />
       </div>
     </SessionContext.Provider>
   );

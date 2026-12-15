@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Gate } from '../Gate';
 import { useGame } from '@/game/useSession';
+import { guide } from '@/characters/babushka';
 
 export function AvatarPanel() {
   const game = useGame();
@@ -17,6 +18,7 @@ export function AvatarPanel() {
         onDone={(p) => {
           setSaved(true);
           void game.changeAvatar(p);
+          guide.say('finished');
           game.closePanel();
         }}
       />
