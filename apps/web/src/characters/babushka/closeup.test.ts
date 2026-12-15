@@ -11,15 +11,15 @@ function coloursIn(data: Uint8ClampedArray): Set<string> {
   return seen;
 }
 
-/** Lighting scales each surface by one of four bands, so a palette colour shows up lit at one of these levels. */
-const LIGHT_BANDS = [0.62, 0.8, 0.93, 1.06];
+/** Smooth lighting moves each surface away from its palette colour, so a colour counts as present when some pixel lies near it. */
+const NEAR = 60;
 
-/** True when a palette colour appears in the image, at any light band (within a small tolerance). */
+/** True when some opaque pixel is within NEAR (Euclidean, in RGB) of the palette colour. */
 function hasPaletteColour(colours: Set<string>, hex: string): boolean {
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return [...colours].some((c) => {
     const got = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-    return LIGHT_BANDS.some((f) => rgb.every((v, k) => Math.abs(Math.min(255, v * f) - got[k]) <= 2));
+    return Math.hypot(...rgb.map((v, k) => v - got[k])) <= NEAR;
   });
 }
 
@@ -51,15 +51,25 @@ describe('Shotgun Babushka close-up', () => {
     for (const key of ['scarf', 'scarfDot', 'skin', 'cardi', 'bag'] as const) {
       expect(hasPaletteColour(colours, CLOSEUP_COLOURS[key]), key).toBe(true);
     }
-    // the outline is not lit, so it is an exact colour
-    expect(colours.has(CLOSEUP_COLOURS.ink.toLowerCase())).toBe(true);
+    // the soft outline is dark: some pixels sit close to the ink colour
+    expect(hasPaletteColour(colours, CLOSEUP_COLOURS.ink)).toBe(true);
   });
 
   it('opens the mouth in the talking frame, and only the mouth changes', () => {
     const closed = renderBabushkaCloseup({ mouthOpen: false }).data;
     const open = renderBabushkaCloseup({ mouthOpen: true }).data;
-    expect(hasPaletteColour(coloursIn(open), CLOSEUP_COLOURS.mouthInside)).toBe(true);
-    expect(hasPaletteColour(coloursIn(closed), CLOSEUP_COLOURS.mouthInside)).toBe(false);
+    // the open mouth adds dark mouth-inside pixels that the closed mouth does not have
+    const nearMouth = (data: Uint8ClampedArray) => {
+      const target = CLOSEUP_COLOURS.mouthInside;
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] !== 255) continue;
+        const d = Math.hypot(data[i] - parseInt(target.slice(1, 3), 16), data[i + 1] - parseInt(target.slice(3, 5), 16), data[i + 2] - parseInt(target.slice(5, 7), 16));
+        if (d <= NEAR / 2) n++;
+      }
+      return n;
+    };
+    expect(nearMouth(open)).toBeGreaterThan(nearMouth(closed) + 10);
     let changed = 0;
     for (let i = 0; i < closed.length; i += 4) if (hexOf(closed, i) !== hexOf(open, i)) changed++;
     expect(changed).toBeGreaterThan(0);
