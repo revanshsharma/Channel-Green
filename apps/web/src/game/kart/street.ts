@@ -34,6 +34,8 @@ export interface Street {
   poles: Spot[];
   pump: Spot;
   busStop: Spot;
+  /** a cafe sign on the near pavement */
+  cafe: Spot;
   hoardings: Array<Spot & { color: string }>;
   drains: Spot[];
   patches: Array<Spot & { len: number }>;
@@ -79,7 +81,7 @@ function build(track: Track): Street {
   }
 
   const lakeD0 = Math.round((L * 0.36) / 2) * 2;
-  const lake = { d0: lakeD0, d1: lakeD0 + 70, lat: kb + 2, width: 9 };
+  const lake = { d0: lakeD0, d1: lakeD0 + 240, lat: kb + 2, width: 9 };
 
   const poles: Spot[] = [];
   for (let d = 10; d < L - 10; d += POLE_EVERY) {
@@ -88,7 +90,8 @@ function build(track: Track): Street {
   }
 
   const pump = { d: Math.round((L * 0.66) / 2) * 2, lat: kb + 4 };
-  const busStop = { d: Math.round((L * 0.07) / 2) * 2, lat: -(kb + 2) };
+  const busStop = { d: Math.round((L * 0.07) / 2) * 2, lat: kb + 2 };
+  const cafe = { d: Math.round((L * 0.44) / 2) * 2, lat: -(kb + 2.5) };
   const hoardings: Array<Spot & { color: string }> = [];
   for (let k = 0; k < 6; k++) {
     hoardings.push({ d: Math.round(((k + 0.3) * L) / 6 / 2) * 2, lat: kb + 9, color: pick(HOARDING_COLOURS) });
@@ -105,6 +108,7 @@ function build(track: Track): Street {
   }
 
   const actors: Actor[] = [];
+  // traffic runs on the pavements, the road stays clear for the karts
   const traffic = 9;
   for (let k = 0; k < traffic; k++) {
     const dir = k % 2 === 0 ? 1 : -1;
@@ -112,13 +116,12 @@ function build(track: Track): Street {
     actors.push({
       kind,
       d: Math.round((rand() * L) / 2) * 2,
-      lat: dir * (hw - 1.6),
+      lat: dir * (kb + 1.2 + rand() * 0.8),
       speed: dir * (kind === 'rickshaw' ? 7 + rand() * 3 : 5 + rand() * 3),
       color: kind === 'rickshaw' ? pick(RICKSHAW_COLOURS) : pick(SHIRTS),
       seed: k,
     });
   }
-  actors.push({ kind: 'bus', d: busStop.d + 4, lat: busStop.lat, speed: 0, color: '#c94a3a', seed: 40 });
   for (let k = 0; k < 14; k++) {
     const side = k % 2 === 0 ? 1 : -1;
     actors.push({
@@ -130,7 +133,7 @@ function build(track: Track): Street {
       seed: 60 + k,
     });
   }
-  return { crossings, bumps, manholes, lake, poles, pump, busStop, hoardings, drains, patches, actors };
+  return { crossings, bumps, manholes, lake, poles, pump, busStop, cafe, hoardings, drains, patches, actors };
 }
 
 const CACHE = new WeakMap<Track, Street>();

@@ -192,6 +192,32 @@ describe('kart race', () => {
     expect(r.phase).toBe('running');
   });
 
+  it('runs three laps, counting each and keeping the best lap', () => {
+    const r = newRace(3);
+    expect(r.laps).toBe(3);
+    tickRace(r, COUNTDOWN_SECONDS + 0.01);
+    passProgress(r, 0, L);
+    const lapTimes = [30, 25, 28];
+    lapTimes.forEach((t, i) => {
+      tickRace(r, t);
+      for (const m of [100, 250, 330, 400, 500, 620, 660, 700, 800, 900, 950, 30]) passProgress(r, m, L);
+      if (i < 2) {
+        expect(r.phase).toBe('running');
+        expect(r.lap).toBe(i + 2);
+      }
+    });
+    expect(r.phase).toBe('finished');
+    expect(r.bestLap).toBeCloseTo(25, 1);
+    expect(r.lapTime).toBeCloseTo(83, 1);
+  });
+
+  it('keeps one lap as the default', () => {
+    const r = newRace();
+    expect(r.laps).toBe(1);
+    expect(r.lap).toBe(1);
+    expect(r.bestLap).toBeNull();
+  });
+
   it('formats lap times', () => {
     expect(formatLap(null)).toBe('--:--.--');
     expect(formatLap(62.5)).toBe('1:02.50');

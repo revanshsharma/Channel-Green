@@ -1,7 +1,7 @@
 /**
- * One lap with a simple timer. Three seconds of countdown, then the clock runs.
+ * A race of one or more laps with a simple timer. Three seconds of countdown, then the clock runs.
  * A lap counts when the car passes checkpoint one, then checkpoint two, then the start line
- * again, all going forwards. Going backwards does not count.
+ * again, all going forwards. Going backwards does not count. The race finishes after the last lap.
  */
 export type Phase = 'countdown' | 'running' | 'finished';
 
@@ -14,12 +14,31 @@ export interface Race {
   cp2: boolean;
   /** fraction of the lap at the last update, 0 to 1, or -1 before the first update */
   lastFrac: number;
+  /** how many laps make the race */
+  laps: number;
+  /** the lap being driven, 1 to laps */
+  lap: number;
+  /** seconds since the clock started, across all laps */
+  raceTime: number;
+  /** fastest completed lap so far, or null before the first lap is done */
+  bestLap: number | null;
 }
 
 export const COUNTDOWN_SECONDS = 3;
 
-export function newRace(): Race {
-  return { phase: 'countdown', t: 0, lapTime: null, cp1: false, cp2: false, lastFrac: -1 };
+export function newRace(laps = 1): Race {
+  return {
+    phase: 'countdown',
+    t: 0,
+    lapTime: null,
+    cp1: false,
+    cp2: false,
+    lastFrac: -1,
+    laps: Math.max(1, Math.floor(laps)),
+    lap: 1,
+    raceTime: 0,
+    bestLap: null,
+  };
 }
 
 export function tickRace(r: Race, dt: number): void {
@@ -31,6 +50,7 @@ export function tickRace(r: Race, dt: number): void {
     }
   } else if (r.phase === 'running') {
     r.t += dt;
+    r.raceTime += dt;
   }
 }
 
@@ -59,8 +79,17 @@ export function passProgress(r: Race, metres: number, length: number): void {
     return;
   }
   if (r.cp1 && r.cp2 && prev > 0.9 && frac < 0.1) {
-    r.phase = 'finished';
-    r.lapTime = r.t;
+    r.bestLap = r.bestLap === null ? r.t : Math.min(r.bestLap, r.t);
+    if (r.lap >= r.laps) {
+      r.phase = 'finished';
+      r.lapTime = r.raceTime;
+      return;
+    }
+    // next lap: the clock for the lap restarts, the race clock keeps running
+    r.lap += 1;
+    r.t = 0;
+    r.cp1 = false;
+    r.cp2 = false;
   }
 }
 

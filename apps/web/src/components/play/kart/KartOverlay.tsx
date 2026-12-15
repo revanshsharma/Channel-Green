@@ -23,8 +23,10 @@ import {
   updateEngine,
 } from '@/game/kart/sound';
 
-/** How many NPC karts drive the track with the player. */
-const NPC_COUNT = 4;
+/** How many NPC karts drive the track with the player: five rivals, six karts in all. */
+const NPC_COUNT = 5;
+/** Laps in one race. */
+const RACE_LAPS = 3;
 
 /** The Kart screen: a garage to pick a car, then one lap of the MPEB Road loop. */
 export function KartOverlay() {
@@ -175,7 +177,10 @@ interface Hud {
   phase: Phase;
   t: number;
   lapTime: number | null;
+  lap: number;
+  laps: number;
   speed: number;
+  heading: number;
   offroad: boolean;
   boost: number;
   place: number;
@@ -257,7 +262,10 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
     phase: 'countdown',
     t: 0,
     lapTime: null,
+    lap: 1,
+    laps: RACE_LAPS,
     speed: 0,
+    heading: 0,
     offroad: false,
     boost: 1,
     place: 1,
@@ -278,7 +286,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
     const track = getTrack();
     const tune = tuning(car.stats);
     let state: CarState = startState(track);
-    let race: Race = newRace();
+    let race: Race = newRace(RACE_LAPS);
     const rivals = CARS.filter((c) => c.id !== car.id);
     const npcs: Npc[] = makeNpcs(track, rivals, NPC_COUNT);
     let alive = true;
@@ -395,7 +403,10 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
             phase: race.phase,
             t: race.t,
             lapTime: race.lapTime,
+            lap: race.lap,
+            laps: race.laps,
             speed: Math.round(Math.abs(state.v) * 3.6),
+            heading: state.heading,
             offroad: state.offroad,
             boost: boostMeter,
             place: placeOf(state, npcs, track.length),
@@ -456,7 +467,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
         <div className="panel px-3 py-1.5" data-testid="kart-place">
           <p className="font-pixel text-neon">{ordinal(hud.place)}/{hud.total}</p>
-          <p className="text-xs text-olive-soft">Lap 1/1</p>
+          <p className="text-xs text-olive-soft" data-testid="kart-lap-count">Lap {Math.min(hud.lap, hud.laps)}/{hud.laps}</p>
           <p className="font-mono text-xl" data-testid="kart-lap">{formatLap(lapShown)}</p>
           <p className="text-xs text-olive-soft">Best {formatLap(bestLap)}</p>
         </div>
@@ -487,28 +498,31 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex flex-col items-start gap-2">
-          <div className="panel px-3 py-1.5">
-            <p className="font-mono text-xl" data-testid="kart-speed">{hud.speed} km/h</p>
-            <p className="text-xs text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}</p>
-            <div className="mt-1 h-2 w-24 border border-ink bg-charcoal" aria-label="Boost meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hud.boost * 100)} data-testid="kart-boost">
+        <div className="pointer-events-auto flex items-end gap-2">
+          <div className="grid h-14 w-14 place-items-center panel rounded-full" aria-hidden="true" data-testid="kart-compass">
+            <div className="relative h-10 w-10" style={{ transform: `rotate(${-hud.heading}rad)` }}>
+              <span className="absolute left-1/2 top-0 -translate-x-1/2 font-pixel text-[10px] text-orange">N</span>
+            </div>
+          </div>
+          <div className="panel flex items-center gap-3 rounded-full px-4 py-1.5">
+            <p className="font-mono text-lg" data-testid="kart-speed">{hud.speed} km/h</p>
+            <div className="h-2 w-20 border border-ink bg-charcoal" aria-label="Boost meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hud.boost * 100)} data-testid="kart-boost">
               <div className="h-full bg-neon" style={{ width: `${Math.round(hud.boost * 100)}%` }} />
             </div>
-            <p className="text-[10px] text-olive-soft">Boost [Shift]</p>
           </div>
-          <div className="panel flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
-            <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer. Shift or B: boost.</span>
+          <p className="max-w-xs text-[11px] text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}. Arrows steer, Up gas, Down brake, Shift boost.</p>
+        </div>
+        <div className="pointer-events-auto flex flex-col items-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn btn-sm" onClick={() => { const n = NEXT_VIEW[viewRef.current]; viewRef.current = n; setView(n); }}>
               {VIEW_LABEL[view]}
             </button>
-            <button type="button" className="btn btn-sm" onClick={onGarage}>Garage</button>
-            <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRestartKey((n) => n + 1)}>Restart [R]</button>
-            <button type="button" className="btn btn-sm btn-quiet" onClick={() => playHorn()}>Horn [H]</button>
             <button type="button" className="btn btn-sm btn-quiet" aria-pressed={muted} onClick={() => setKartMuted(!muted)}>
               {muted ? 'Sound off [M]' : 'Sound on [M]'}
             </button>
-            <button type="button" className="btn btn-sm btn-quiet" onClick={() => closeKart()}>Leave [Esc]</button>
+            <button type="button" className="btn btn-sm" onClick={onGarage}>Garage</button>
           </div>
+          <p className="text-[10px] text-olive-soft">Restart [R] - Horn [H] - Leave [Esc]</p>
         </div>
         <div className="touch-ui pointer-events-auto items-end gap-2">
           <div className="grid grid-cols-2 gap-1">
