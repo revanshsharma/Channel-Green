@@ -1,4 +1,43 @@
-CREDITS
+CREDITS - Kart mode (Channel Green, 2026-12-11)
+
+Car sprites (pixel art, eight 64 px frames per sheet, apps/web/public/kart/cars/*.png)
+- Tiny Cars, by Raymond Lobban (uploaded to OpenGameArt by RooMan93). Licence: CC0 1.0 (public domain dedication). Source: https://opengameart.org/content/tiny-cars-0
+  - marigold.png (from the yellow sheet)
+  - cherrywood.png (from the red sheet)
+  - forest-dart.png (from the green sheet)
+  - ember-gt.png (from the orange sheet)
+  - dustline-wagon.png (from the black sheet)
+  - lime-bolt.png (from the blue sheet)
+  - Change made: the flat magenta background was turned transparent. Otherwise the pixels are unchanged.
+- harbour-van.png is still in the folder but is not in the car list. Racing Pack, by Kenney (kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/racing-pack (car_blue_small_4, top-down blue van, unchanged).
+
+Town buildings (pixel facades and plan views, apps/web/public/kart/buildings/*.png)
+- Building pack, by Pasha. Licence: CC Attribution 4.0 (credit required, see https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/building-pack-ecec5070c3564d429062f346355634c7
+  - b1 to b6 are six facades (b*-front.png) and six plan views (b*-top.png), rendered from the pack's model and textures, reduced to a 10 pixel per metre grid and recoloured to Channel Green's town palette.
+  - The 3D model and textures are not in the repository (kept out in assets-src/, which is git-ignored).
+
+Tree sprites (pixel pictures, apps/web/public/kart/trees/*.png)
+- Pine Forest at Sunset, by Jagobo. Licence: CC Attribution (CC BY 4.0, see https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/pine-forest-at-sunset-bef89be6b189456095db79107045d726
+  - tree1 to tree4 are pine trees and tree5 and tree6 are cherry blossom trees. Each has a side picture (tree*-side.png) for the chase view and a plan picture (tree*-top.png) for the top view.
+  - Rendered from the model's trees, with the detail reduced, drawn on a pixel grid and recoloured to Channel Green's town palette. The blossom trees are recoloured pink.
+  - The 3D model and textures are not in the repository (kept out in assets-src/, which is git-ignored).
+
+Graffiti sprites (white pixel shapes, apps/web/public/kart/graffiti/*.png)
+- Graffiti Constructor pixel art, by CraftPix.net. Licence: OGA-BY 3.0 (attribution required, see the licence at https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/graffiti-constructor
+  - Files used, from the decorations folder: arrow, blob, blob-wide, bubbles, burst, cross, crown, heart, heart-large, loop, ring, skull, skull-small, spiral, star, star-large (PNG names match these).
+  - Changes: none to the pictures. The game colours them in the town paint colours when it draws them, and places them on the wall in code.
+- The tags (ZAP, KIT, OK, RIO, SKY, NOX, JAM) and the drips are drawn in code in Channel Green's own pixel font, so no licence applies to them.
+
+Sound effects (apps/web/public/kart/sfx/*.ogg, re-encoded to Ogg Vorbis)
+- Digital Audio, by Kenney Vleugels (Kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/digital-audio
+  - pickup.ogg (from powerUp2, the checkpoint chime)
+  - countdown.ogg (from tone1, the countdown beep)
+- Music Jingles, by Kenney Vleugels (Kenney.nl). Licence: CC0 1.0. Source: https://kenney.nl/assets/music-jingles
+  - finish.ogg (from jingles_PIZZI00, the finish jingle)
+- Engine hum, car horn and tyre skid: not from files. They are made in code (apps/web/src/game/kart/sound.ts), so no licence applies.
+
+Other kart graphics
+- The track, petals, garage, car pick and HUD are drawn in code as pixel art using Channel Green's own palette. The town buildings and trees are the sprites listed above; the drawn blocks and canopies are kept as a fallback while those pictures load. No other external textures, models, logos or trademarked cars are used.
 
 Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 - Pixelify Sans, by Stefie Justprince (used for the pixel headings and HUD)
@@ -7,4 +46,7 @@ Fonts already in the repository (SIL Open Font License 1.1, via Fontsource)
 
 Licences
 - Channel Green code: MIT (see LICENSE)
+- Car pictures and sound effects: CC0 1.0 (public domain dedication)
+- Town building and tree pictures: CC Attribution 4.0 (credit to Pasha and Jagobo, see above)
+- Graffiti shapes: OGA-BY 3.0 (credit to CraftPix.net, see above)
 - Fonts: SIL Open Font License 1.1

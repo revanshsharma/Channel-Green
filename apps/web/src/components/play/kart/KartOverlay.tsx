@@ -1,0 +1,416 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { CARS, type CarDef } from '@/game/kart/cars';
+import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
+import { getTrack } from '@/game/kart/track';
+import { PaintYard } from './PaintYard';
+import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
+import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
+import { drawCarPreview, drawChase, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
+import { makeNpcs, stepNpcs, type Npc } from '@/game/kart/npc';
+import {
+  SKID_COOLDOWN,
+  isHardTurn,
+  playHorn,
+  playSfx,
+  playSkid,
+  setSoundMuted,
+  startEngine,
+  stopEngine,
+  unlockSound,
+  updateEngine,
+} from '@/game/kart/sound';
+
+/** How many NPC karts drive the track with the player. */
+const NPC_COUNT = 4;
+
+/** The Kart screen: a garage to pick a car, then one lap of the MPEB Road loop. */
+export function KartOverlay() {
+  const kart = useKart();
+  const [mode, setMode] = useState<'garage' | 'race' | 'paint'>('garage');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeKart();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="absolute inset-0 z-50 flex flex-col bg-forest-deep text-cream" role="dialog" aria-modal="true" aria-label="Kart mode">
+      {mode === 'garage' && <Garage carIndex={kart.carIndex} bestLap={kart.bestLap} onRace={() => setMode('race')} onPaint={() => setMode('paint')} />}
+      {mode === 'race' && (
+        <Race carIndex={kart.carIndex} bestLap={kart.bestLap} muted={kart.muted} onGarage={() => setMode('garage')} />
+      )}
+      {mode === 'paint' && <PaintYard muted={kart.muted} onGarage={() => setMode('garage')} />}
+    </div>
+  );
+}
+
+function StatBar({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <span className="w-24 shrink-0">{label}</span>
+      <div
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={10}
+        aria-valuenow={value}
+        aria-valuetext={`${value} out of 10`}
+        className="h-3 flex-1 overflow-hidden rounded-sm border border-moss bg-forest"
+      >
+        <div className="h-full bg-orange" style={{ width: `${value * 10}%` }} />
+      </div>
+      <span className="w-6 text-right font-mono text-olive-soft">{value}</span>
+    </div>
+  );
+}
+
+function Garage({ carIndex, bestLap, onRace, onPaint }: { carIndex: number; bestLap: number | null; onRace: () => void; onPaint: () => void }) {
+  const car = CARS[carIndex];
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const carRef = useRef<CarDef>(car);
+
+  useEffect(() => {
+    carRef.current = car;
+  }, [car]);
+
+  // Turn the chosen car slowly on the canvas. The canvas is resized to its box on each frame.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    let raf = 0;
+    let last = performance.now();
+    let yaw = 0;
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      yaw += dt * 0.7;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      if (W > 0 && H > 0) {
+        const pw = Math.round(W * dpr);
+        const ph = Math.round(H * dpr);
+        if (canvas.width !== pw || canvas.height !== ph) {
+          canvas.width = pw;
+          canvas.height = ph;
+        }
+        drawCarPreview(ctx, W, H, dpr, carRef.current, yaw);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === 'arrowleft' || k === 'a') setCarIndex(carIndex - 1);
+      else if (k === 'arrowright' || k === 'd') setCarIndex(carIndex + 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [carIndex]);
+
+  return (
+    <>
+      <div className="relative min-h-0 flex-1">
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label={`${car.name} in the garage`} />
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex flex-col items-center gap-1 text-center">
+          <p className="font-pixel text-sm text-olive-soft">Garage</p>
+          <div className="panel px-6 py-2" data-testid="kart-nameplate">
+            <h2 className="font-pixel text-3xl text-neon">{car.name}</h2>
+            <p className="text-xs uppercase tracking-widest text-olive-soft">
+              {car.tag} class - car {carIndex + 1} of {CARS.length}
+            </p>
+          </div>
+        </div>
+        <div className="absolute inset-y-0 left-2 flex items-center">
+          <button type="button" className="btn btn-sm" aria-label="Previous car" onClick={() => setCarIndex(carIndex - 1)}>
+            <span aria-hidden="true">{'<'}</span>
+          </button>
+        </div>
+        <div className="absolute inset-y-0 right-2 flex items-center">
+          <button type="button" className="btn btn-sm" aria-label="Next car" onClick={() => setCarIndex(carIndex + 1)}>
+            <span aria-hidden="true">{'>'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="panel m-3 space-y-3 p-3">
+        <StatBar label="Speed" value={car.stats.speed} />
+        <StatBar label="Handling" value={car.stats.handling} />
+        <StatBar label="Acceleration" value={car.stats.accel} />
+        <p className="text-xs text-olive-soft">Best lap on this device: <span className="font-mono text-cream">{formatLap(bestLap)}</span></p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-olive-soft">Left and right arrows change the car. Escape leaves.</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn" onClick={() => closeKart()}>Leave</button>
+            <button type="button" className="btn" onClick={onPaint}>Paint yard</button>
+            <button type="button" className="btn btn-primary" autoFocus onClick={onRace}>Race</button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+interface Hud {
+  phase: Phase;
+  t: number;
+  lapTime: number | null;
+  speed: number;
+  offroad: boolean;
+}
+
+interface Touch {
+  gas: boolean;
+  brake: boolean;
+  left: boolean;
+  right: boolean;
+}
+
+function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLap: number | null; muted: boolean; onGarage: () => void }) {
+  const car = CARS[carIndex];
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<View>('chase');
+  const touchRef = useRef<Touch>({ gas: false, brake: false, left: false, right: false });
+  const [view, setView] = useState<View>('chase');
+  const [restartKey, setRestartKey] = useState(0);
+  const [hud, setHud] = useState<Hud>({ phase: 'countdown', t: 0, lapTime: null, speed: 0, offroad: false });
+
+  useEffect(() => {
+    setSoundMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+
+    const track = getTrack();
+    const tune = tuning(car.stats);
+    let state: CarState = startState(track);
+    let race: Race = newRace();
+    const rivals = CARS.filter((c) => c.id !== car.id);
+    const npcs: Npc[] = makeNpcs(track, rivals, NPC_COUNT);
+    let alive = true;
+    let lastSkid = -1;
+    let lastSecond = -1;
+    void unlockSound().then(() => {
+      if (alive) startEngine();
+    });
+    const W0 = canvas.clientWidth || 800;
+    const H0 = canvas.clientHeight || 600;
+    const petals: Petal[] = makePetals(90, W0, H0);
+    const keys = new Set<string>();
+    let hudClock = 0;
+    let raf = 0;
+    let last = performance.now();
+    let clock = 0;
+
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+      if (k === 'c' && !e.repeat) {
+        const next: View = viewRef.current === 'chase' ? 'top' : 'chase';
+        viewRef.current = next;
+        setView(next);
+      } else if (k === 'r' && !e.repeat) {
+        setRestartKey((n) => n + 1);
+      } else if (k === 'h' && !e.repeat) {
+        playHorn();
+      } else if (k === 'm' && !e.repeat) {
+        setKartMuted(!kartStore.get().muted);
+      }
+      keys.add(k);
+    };
+    const up = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const blur = () => keys.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+
+    const readInput = (): Input => {
+      const t = touchRef.current;
+      const left = keys.has('arrowleft') || keys.has('a') || t.left;
+      const right = keys.has('arrowright') || keys.has('d') || t.right;
+      return {
+        gas: keys.has('arrowup') || keys.has('w') || t.gas,
+        brake: keys.has('arrowdown') || keys.has('s') || keys.has(' ') || t.brake,
+        steer: (right ? 1 : 0) - (left ? 1 : 0),
+      };
+    };
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      clock += dt;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      if (W > 0 && H > 0) {
+        const pw = Math.round(W * dpr);
+        const ph = Math.round(H * dpr);
+        if (canvas.width !== pw || canvas.height !== ph) {
+          canvas.width = pw;
+          canvas.height = ph;
+        }
+
+        const before = race.phase;
+        const hadCp1 = race.cp1;
+        const hadCp2 = race.cp2;
+        const input = race.phase === 'running' ? readInput() : NO_INPUT;
+        state = stepCar(state, input, tune, track, dt);
+        tickRace(race, dt);
+        passProgress(race, state.metres, track.length);
+        if (before !== 'finished' && race.phase === 'finished' && race.lapTime !== null) recordLap(race.lapTime);
+        stepNpcs(npcs, track, dt);
+
+        // sound: countdown beeps, checkpoint chime, finish jingle, engine pitch, skids
+        const speed = Math.abs(state.v);
+        if (race.phase === 'countdown') {
+          const sec = Math.ceil(COUNTDOWN_SECONDS - race.t);
+          if (sec !== lastSecond) {
+            lastSecond = sec;
+            playSfx('countdown');
+          }
+        }
+        if ((!hadCp1 && race.cp1) || (!hadCp2 && race.cp2)) playSfx('pickup');
+        if (before !== 'finished' && race.phase === 'finished') playSfx('finish');
+        updateEngine(speed / tune.topSpeed, input.gas);
+        if (race.phase === 'running' && isHardTurn(input.steer, speed) && clock - lastSkid > SKID_COOLDOWN) {
+          lastSkid = clock;
+          playSkid();
+        }
+
+        stepPetals(petals, dt, W, H, now / 1000, speed);
+        if (viewRef.current === 'chase') drawChase(ctx, W, H, dpr, track, state, car, petals, npcs);
+        else drawTop(ctx, W, H, dpr, track, state, car, petals, npcs);
+
+        hudClock += dt;
+        if (hudClock > 0.1 || before !== race.phase) {
+          hudClock = 0;
+          setHud({
+            phase: race.phase,
+            t: race.t,
+            lapTime: race.lapTime,
+            speed: Math.round(Math.abs(state.v) * 3.6),
+            offroad: state.offroad,
+          });
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      touchRef.current = { gas: false, brake: false, left: false, right: false };
+      alive = false;
+      stopEngine();
+    };
+  }, [car, restartKey]);
+
+  const press = (key: keyof Touch, on: boolean) => {
+    touchRef.current = { ...touchRef.current, [key]: on };
+  };
+  const pad = (key: keyof Touch, label: string, text: string) => (
+    <button
+      type="button"
+      className="touch-pad"
+      aria-label={label}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        press(key, true);
+      }}
+      onPointerUp={() => press(key, false)}
+      onPointerCancel={() => press(key, false)}
+      onLostPointerCapture={() => press(key, false)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span aria-hidden="true">{text}</span>
+    </button>
+  );
+
+  const lapShown = hud.phase === 'finished' ? hud.lapTime : hud.t;
+  const banner =
+    hud.phase === 'countdown' ? String(Math.max(1, Math.ceil(COUNTDOWN_SECONDS - hud.t))) : hud.phase === 'running' && hud.t < 0.6 ? 'GO!' : null;
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label={`${car.name} on the cherry blossom road, ${view} view`} />
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+        <div className="panel px-3 py-1.5">
+          <p className="font-pixel text-neon">Lap timer</p>
+          <p className="font-mono text-xl" data-testid="kart-lap">{formatLap(lapShown)}</p>
+          <p className="text-xs text-olive-soft">Best {formatLap(bestLap)}</p>
+        </div>
+        <div className="panel px-3 py-1.5 text-right">
+          <p className="font-mono text-xl" data-testid="kart-speed">{hud.speed} km/h</p>
+          <p className="text-xs text-olive-soft">{car.name}{hud.offroad ? ' - off the road' : ''}</p>
+        </div>
+      </div>
+
+      {banner && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <span className="font-pixel text-7xl text-neon" style={{ textShadow: '4px 4px 0 #2a1d1a' }} aria-live="assertive" data-testid="kart-banner">{banner}</span>
+        </div>
+      )}
+
+      {hud.phase === 'finished' && (
+        <div className="absolute inset-0 grid place-items-center bg-forest-deep/70 p-4">
+          <div className="panel max-w-sm p-4 text-center" role="alert">
+            <h2 className="font-pixel text-2xl text-orange">Lap done</h2>
+            <p className="mt-2 font-mono text-2xl">{formatLap(hud.lapTime)}</p>
+            <p className="mt-1 text-sm text-olive-soft">Best on this device: {formatLap(bestLap)}</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button type="button" className="btn btn-primary" onClick={() => setRestartKey((n) => n + 1)}>Race again</button>
+              <button type="button" className="btn" onClick={onGarage}>Garage</button>
+              <button type="button" className="btn btn-quiet" onClick={() => closeKart()}>Leave</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
+        <div className="panel pointer-events-auto flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
+          <span>Up or W: gas. Down, S or Space: brake. Left and right arrows steer.</span>
+          <button type="button" className="btn btn-sm" aria-pressed={view === 'top'} onClick={() => { const n: View = viewRef.current === 'chase' ? 'top' : 'chase'; viewRef.current = n; setView(n); }}>
+            {view === 'chase' ? 'Top view [C]' : 'Chase view [C]'}
+          </button>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRestartKey((n) => n + 1)}>Restart [R]</button>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={() => playHorn()}>Horn [H]</button>
+          <button type="button" className="btn btn-sm btn-quiet" aria-pressed={muted} onClick={() => setKartMuted(!muted)}>
+            {muted ? 'Sound off [M]' : 'Sound on [M]'}
+          </button>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={() => closeKart()}>Leave [Esc]</button>
+        </div>
+        <div className="touch-ui pointer-events-auto items-end gap-2">
+          <div className="grid grid-cols-2 gap-1">
+            {pad('left', 'Steer left', '◀')}
+            {pad('right', 'Steer right', '▶')}
+          </div>
+          <div className="flex flex-col gap-1">
+            {pad('gas', 'Gas', 'Gas')}
+            {pad('brake', 'Brake', 'Brk')}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

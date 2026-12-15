@@ -2,7 +2,7 @@
 export class Controls {
   keys = new Set<string>();
   touch = { x: 0, y: 0 };
-  /** false while another screen owns the keyboard; walking and chat keys are paused */
+  /** false while another screen (the Kart race) owns the keyboard; walking and chat keys are paused */
   enabled = true;
   private off: (() => void)[] = [];
   onAction: (() => void) | null = null;
