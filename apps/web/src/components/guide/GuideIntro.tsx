@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { INTRO_BEATS, beatAt, beatStart, hasSeenIntro, markIntroSeen, typedLength } from '@/characters/babushka';
+import { INTRO_BEATS, beatAt, beatStart, hasSeenIntro, markIntroSeen, typedLength, versionFor } from '@/characters/babushka';
+import { GuideCloseup } from './GuideCloseup';
 import { GuideSprite } from './GuideSprite';
 
 /**
@@ -11,12 +12,14 @@ export function GuideIntro() {
   const [open, setOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [still, setStill] = useState(false);
+  const [wide, setWide] = useState(false);
   const startRef = useRef(0);
   const nextRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!hasSeenIntro()) setOpen(true);
     setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    setWide(window.matchMedia('(min-width: 640px)').matches);
   }, []);
 
   useEffect(() => {
@@ -54,6 +57,14 @@ export function GuideIntro() {
   const beat = INTRO_BEATS[pos.index];
   const shown = beat.text.slice(0, still ? beat.text.length : typedLength(beat.text, pos.into));
   const last = pos.index === INTRO_BEATS.length - 1;
+  const talking = !still && shown.length < beat.text.length;
+  // The cutscene always uses the close-up; the sprite stays for the corner guide and the map.
+  const figure =
+    versionFor('cutscene') === 'closeup' ? (
+      <GuideCloseup scale={wide ? 3 : 2} talking={talking} className="shrink-0" />
+    ) : (
+      <GuideSprite scale={5} className="shrink-0" />
+    );
 
   const close = () => {
     markIntroSeen();
@@ -69,7 +80,7 @@ export function GuideIntro() {
   return (
     <div role="dialog" aria-modal="true" aria-label="Meet Babushka" className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/80 p-4">
       <div className="panel flex w-full max-w-xl flex-col items-center gap-4 p-5 sm:flex-row sm:items-end">
-        <GuideSprite scale={5} className="shrink-0" />
+        {figure}
         <div className="flex w-full flex-col gap-3">
           <p className="min-h-[4.5rem] text-base leading-relaxed" aria-live="polite">
             {shown}
