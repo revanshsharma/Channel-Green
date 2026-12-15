@@ -70,6 +70,9 @@ export const CARS: CarDef[] = SPECS.map((s) => {
   };
 });
 
+/** The sportscar set the AI field is drawn from each race (Coupe, Sport and Wedge bodies). */
+export const SPORTSCAR_IDS = ['cherrywood', 'forest-dart', 'ember-gt'];
+
 export function carById(id: string): CarDef | undefined {
   return CARS.find((c) => c.id === id);
 }

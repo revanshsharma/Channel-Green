@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CARS, type CarDef } from '@/game/kart/cars';
+import { CARS, SPORTSCAR_IDS, carById, type CarDef } from '@/game/kart/cars';
 import { closeKart, kartStore, recordLap, setCarIndex, setKartMuted, useKart } from '@/game/kart/store';
 import { getTrack, type Track } from '@/game/kart/track';
 import { getStreet, stepActors } from '@/game/kart/street';
@@ -289,8 +289,9 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
     const tune = tuning(car.stats);
     let state: CarState = startState(track);
     let race: Race = newRace(RACE_LAPS);
-    const rivals = CARS.filter((c) => c.id !== car.id);
-    const npcs: Npc[] = makeNpcs(track, rivals, NPC_COUNT);
+    // the AI field is a fresh random pick of sportscars, re-coloured, on every race start
+    const rivals = SPORTSCAR_IDS.map((id) => carById(id)).filter((c): c is CarDef => !!c && c.id !== car.id);
+    const npcs: Npc[] = makeNpcs(track, rivals.length > 0 ? rivals : CARS, NPC_COUNT);
     let alive = true;
     let lastSkid = -1;
     let lastSecond = -1;
