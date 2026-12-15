@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTRO_BEATS, beatAt, beatDuration, totalDuration, typedLength, type Beat } from './index';
+import { INTRO_BEATS, beatAt, beatDuration, beatStart, totalDuration, typedLength, type Beat } from './index';
 import { BEAT_HOLD_MS, TYPE_MS_PER_CHAR } from './cutscene';
 
 const beats: Beat[] = [
@@ -51,5 +51,14 @@ describe('cutscene timing', () => {
     for (const b of INTRO_BEATS) expect(b.holdMs).toBe(BEAT_HOLD_MS);
     expect(totalDuration(INTRO_BEATS)).toBeLessThan(30_000);
     expect(totalDuration(INTRO_BEATS)).toBeGreaterThan(8_000);
+  });
+});
+
+describe('beatStart', () => {
+  it('gives the start time of each beat', () => {
+    expect(beatStart(beats, 0)).toBe(0);
+    expect(beatStart(beats, 1)).toBe(beatDuration(beats[0]));
+    expect(beatStart(beats, 2)).toBe(totalDuration(beats));
+    expect(beatStart(beats, 9)).toBe(totalDuration(beats));
   });
 });

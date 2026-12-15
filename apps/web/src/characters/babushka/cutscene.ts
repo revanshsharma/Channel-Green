@@ -45,3 +45,10 @@ export function typedLength(text: string, into: number): number {
   const shown = Math.floor(Math.max(0, into) / TYPE_MS_PER_CHAR);
   return Math.min(text.length, shown);
 }
+
+/** Milliseconds from the start of the cutscene to the start of beat `index`. */
+export function beatStart(beats: readonly Beat[], index: number): number {
+  let t = 0;
+  for (let i = 0; i < Math.min(index, beats.length); i++) t += beatDuration(beats[i]);
+  return t;
+}
