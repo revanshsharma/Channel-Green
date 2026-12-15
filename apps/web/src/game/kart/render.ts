@@ -16,7 +16,6 @@ import {
   shakeOffset,
   speedStreaks,
   stepSparks,
-  swayOffset,
   type Spark,
 } from './feel';
 
@@ -1256,23 +1255,6 @@ function sideActor(g: CanvasRenderingContext2D, a: Actor, x: number, base: numbe
   g.fillRect(snap(x - 13 * k), snap(base - 20 * k), Math.round(26 * k), Math.round(4 * k));
 }
 
-/** The side view: a flat dusk street with the karts in it, drawn in the same pixel style. */
-/**
- * Draws a tree sprite bent by the breeze: the foot stays put and the crown moves most.
- * The sprite is cut into thin horizontal slices, each shifted by whole art pixels.
- */
-function swayTree(g: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, base: number, w: number, h: number, time: number, phase: number): void {
-  const scale = w / img.width;
-  const rows = 4;
-  for (let sy = 0; sy < img.height; sy += rows) {
-    const sh = Math.min(rows, img.height - sy);
-    const height = 1 - (sy + sh / 2) / img.height;
-    const dx = Math.round(swayOffset(time, phase, height)) * ART_PX;
-    const dy = base - h + sy * scale;
-    g.drawImage(img, 0, sy, img.width, sh, snap(x - w / 2) + dx, snap(dy), Math.round(w), Math.max(1, Math.round(sh * scale)));
-  }
-}
-
 /** A small flock of pixel birds drifting across the sky. */
 function sideBirds(g: CanvasRenderingContext2D, W: number, H: number, time: number): void {
   for (let i = 0; i < BIRD_COUNT; i++) {
@@ -1292,6 +1274,7 @@ function sideBirds(g: CanvasRenderingContext2D, W: number, H: number, time: numb
   }
 }
 
+/** The side view: a flat dusk street with the karts in it, drawn in the same pixel style. */
 export function drawSide(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1359,12 +1342,11 @@ export function drawSide(
         const img = treeArt(treeKindFor(prop.kind === 'blossom', prop.seed));
         const w = Math.max(24 * k, prop.w * m.S * 1.1);
         const h = (w * img.height) / img.width;
-        const phase = prop.seed * 0.9;
         scenery.push({
           depth: -base,
           paint: (gg) => {
             ellipse(gg, x, base, w * 0.42, 3 * k, SHADOW);
-            swayTree(gg, img, x, base, w, h, f.time, phase);
+            gg.drawImage(img, snap(x - w / 2), snap(base - h), Math.round(w), Math.round(h));
           },
         });
       } else if (prop.kind === 'lamp') {

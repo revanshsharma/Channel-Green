@@ -4,7 +4,6 @@ import { getStreet, nearWindow, stepActors, wireHeight, wireSpans, POLE_EVERY } 
 import {
   BIRD_COUNT,
   birdFlight,
-  swayOffset,
   BOOST_ACCEL,
   BOOST_SPEED,
   BUMP_HEIGHT,
@@ -199,27 +198,7 @@ describe('street', () => {
   });
 });
 
-describe('tree sway and birds', () => {
-  it('keeps the trunk foot still and bends the crown more than the middle', () => {
-    for (const t of [0, 1.3, 7.9]) {
-      expect(swayOffset(t, 2, 0)).toBeCloseTo(0, 9);
-      expect(Math.abs(swayOffset(t, 2, 1))).toBeLessThanOrEqual(1.5 + 1e-9);
-    }
-    let mid = 0;
-    let top = 0;
-    for (let t = 0; t < 20; t += 0.05) {
-      mid = Math.max(mid, Math.abs(swayOffset(t, 0, 0.5)));
-      top = Math.max(top, Math.abs(swayOffset(t, 0, 1)));
-    }
-    expect(top).toBeGreaterThan(mid);
-    expect(top).toBeGreaterThan(0.5);
-  });
-
-  it('moves the sway over time and differs between trees', () => {
-    expect(swayOffset(0, 0, 1)).not.toBeCloseTo(swayOffset(0.6, 0, 1), 3);
-    expect(swayOffset(1, 0, 1)).not.toBeCloseTo(swayOffset(1, 2, 1), 3);
-  });
-
+describe('birds', () => {
   it('flies a small flock across the sky, inside the frame, and wraps around', () => {
     expect(BIRD_COUNT).toBeGreaterThanOrEqual(3);
     for (let i = 0; i < BIRD_COUNT; i++) {

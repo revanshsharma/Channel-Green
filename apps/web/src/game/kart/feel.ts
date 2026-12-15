@@ -145,16 +145,6 @@ export function speedStreaks(W: number, H: number, time: number, count: number):
   return out;
 }
 
-/**
- * Sideways bend of a tree at a point on its height, in art pixels.
- * 0 at the trunk foot (the trunk stays put), growing towards the crown.
- * `height` runs from 0 (foot) to 1 (top of the crown).
- */
-export function swayOffset(time: number, phase: number, height: number): number {
-  const h = Math.min(1, Math.max(0, height));
-  return Math.sin(time * 1.6 + phase + h * 0.7) * 1.5 * h * h;
-}
-
 export interface Bird {
   /** across the sky, 0 at the left edge to 1 at the right */
   x: number;
