@@ -30,7 +30,7 @@ import { audio } from './audio';
 import { registry } from '@/lib/registry';
 
 export type Status = 'idle' | 'connecting' | 'ready' | 'offline' | 'kicked' | 'error';
-export type PanelId = 'chat' | 'people' | 'avatar' | 'rooms' | 'watch' | 'listen' | 'confession' | 'voice' | 'noticeboard' | 'help' | 'kart' | null;
+export type PanelId = 'chat' | 'people' | 'avatar' | 'rooms' | 'watch' | 'listen' | 'confession' | 'voice' | 'noticeboard' | 'help' | null;
 
 export interface Toast {
   id: number;
