@@ -342,6 +342,15 @@ canvas.pixelated {
     display: flex;
   }
 }
+/* Babushka's corner guide sits above the on-screen pad on touch screens */
+.guide-dock {
+  bottom: 0.5rem;
+}
+@media (hover: none) and (pointer: coarse) {
+  .guide-dock {
+    bottom: 12.5rem;
+  }
+}
 .touch-pad {
   width: 3.4rem;
   height: 3.4rem;

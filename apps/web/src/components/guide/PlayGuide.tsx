@@ -40,7 +40,7 @@ export function PlayGuide() {
 
   if (hidden) return null;
   return (
-    <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex items-end gap-2">
+    <div className="guide-dock pointer-events-none absolute left-2 z-20 flex items-end gap-2">
       <div className="pointer-events-auto shrink-0">
         <GuideSprite scale={2} />
       </div>

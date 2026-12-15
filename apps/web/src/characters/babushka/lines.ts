@@ -19,7 +19,7 @@ export const LINES: Record<Moment, readonly string[]> = {
   intro: INTRO_LINES,
   welcome: [
     'Welcome to Channel Green. Walk about with the arrow keys and say hello to people.',
-    'Back again? Good. The world does not wait for lazy people.',
+    'Stand tall and say hello to people. The world rewards a polite face.',
     'Look around first, then go wherever your heart tells you.',
   ],
   tip: [
