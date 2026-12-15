@@ -256,6 +256,8 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>('side');
   const touchRef = useRef<Touch>({ gas: false, brake: false, left: false, right: false, boost: false });
+  // held keys live outside the race effect so a restart does not forget keys still pressed
+  const heldRef = useRef<Set<string>>(new Set());
   const [view, setView] = useState<View>('side');
   const [restartKey, setRestartKey] = useState(0);
   const [hud, setHud] = useState<Hud>({
@@ -298,7 +300,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
     const W0 = canvas.clientWidth || 800;
     const H0 = canvas.clientHeight || 600;
     const petals: Petal[] = makePetals(90, W0, H0);
-    const keys = new Set<string>();
+    const keys = heldRef.current;
     const street = getStreet(track);
     const sparks: Spark[] = [];
     let boostMeter = 1;
@@ -325,10 +327,18 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       keys.add(k);
     };
     const up = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
-    const blur = () => keys.clear();
+    // a key released while the window or tab has no focus never sends keyup, so forget every held key and pad
+    const release = () => {
+      keys.clear();
+      touchRef.current = { gas: false, brake: false, left: false, right: false, boost: false };
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') release();
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    window.addEventListener('blur', blur);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', onVisibility);
 
     const readInput = (): Input => {
       const t = touchRef.current;
@@ -426,7 +436,8 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', blur);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', onVisibility);
       touchRef.current = { gas: false, brake: false, left: false, right: false, boost: false };
       alive = false;
       stopEngine();
