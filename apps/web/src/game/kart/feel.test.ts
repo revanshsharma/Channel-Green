@@ -119,6 +119,15 @@ describe('sparks', () => {
 });
 
 describe('speedStreaks', () => {
+  it('stays inside a given band when one is passed', () => {
+    for (const t of [0, 0.7, 9.1]) {
+      for (const k of speedStreaks(800, 500, t, 14, { top: 300, bot: 380 })) {
+        expect(k.y0).toBeGreaterThanOrEqual(300);
+        expect(k.y0).toBeLessThanOrEqual(380);
+      }
+    }
+  });
+
   it('keeps every streak on screen and returns the requested count', () => {
     for (const t of [0, 0.3, 1.7, 42.5]) {
       const s = speedStreaks(800, 500, t, 12);

@@ -1497,7 +1497,8 @@ export function drawSide(
     karts.push({ depth: -playerBase, paint: (gg) => sideKart(gg, car, m.px, playerBase, m) });
     if (f.boosting) {
       g.fillStyle = OFFWHITE;
-      for (const s of speedStreaks(W, H, f.time, 14)) {
+      // keep the side-view streaks on the road band so they do not run across the grass and sky
+      for (const s of speedStreaks(W, H, f.time, 14, { top: m.roadTop, bot: m.roadBot })) {
         g.fillRect(snap(Math.min(s.x0, s.x1)), snap(s.y0), Math.abs(s.x0 - s.x1), ART_PX);
       }
     }

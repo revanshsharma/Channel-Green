@@ -128,8 +128,15 @@ export interface Streak {
 /**
  * Speed streaks for the boost: short lines that stream past at the edges of the screen.
  * Each streak is placed from a fixed seed and moved by time, so the pattern is repeatable.
+ * With a band, streaks stay between band.top and band.bot (used by the side view to keep them on the road).
  */
-export function speedStreaks(W: number, H: number, time: number, count: number): Streak[] {
+export function speedStreaks(
+  W: number,
+  H: number,
+  time: number,
+  count: number,
+  band?: { top: number; bot: number },
+): Streak[] {
   const out: Streak[] = [];
   for (let i = 0; i < count; i++) {
     const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
@@ -139,7 +146,7 @@ export function speedStreaks(W: number, H: number, time: number, count: number):
     const len = W * (0.06 + 0.08 * f2);
     const speed = W * (0.9 + 0.6 * f);
     const x = (f * W + time * speed) % (W + len);
-    const y = H * (0.42 + 0.5 * f2);
+    const y = band ? band.top + (band.bot - band.top) * f2 : H * (0.42 + 0.5 * f2);
     out.push({ x0: x, y0: y, x1: x - len, y1: y });
   }
   return out;
