@@ -11,6 +11,7 @@ import { useGame, useSnap } from '@/game/useSession';
 import { KartOverlay } from './kart/KartOverlay';
 import { AvatarPanel } from './panels/AvatarPanel';
 import { KartPanel } from './panels/KartPanel';
+import { PetPanel } from './panels/PetPanel';
 import { ChatPanel } from './panels/ChatPanel';
 import { ConfessionPanel } from './panels/ConfessionPanel';
 import { HelpPanel } from './panels/HelpPanel';
@@ -135,6 +136,7 @@ export function Hud({ controls }: { controls: Controls }) {
           {btn('voice', 'Voice')}
           {btn('rooms', 'Rooms')}
           {btn('avatar', 'Me')}
+          {btn('pet', 'Pet', undefined, 'Doodle book and pet')}
           <button
             className="btn btn-sm"
             aria-pressed={sound}
@@ -168,6 +170,7 @@ export function Hud({ controls }: { controls: Controls }) {
             {s.panel === 'confession' && <ConfessionPanel />}
             {s.panel === 'voice' && <VoicePanel />}
             {s.panel === 'kart' && <KartPanel />}
+            {s.panel === 'pet' && <PetPanel />}
             {s.panel === 'help' && <HelpPanel />}
           </div>
         </aside>
@@ -313,6 +316,7 @@ const TITLES: Record<Exclude<PanelId, null>, string> = {
   chat: 'Chat',
   people: 'People',
   avatar: 'Your look',
+  pet: 'Doodle book',
   rooms: 'Rooms',
   watch: 'Watch together',
   listen: 'Listening room',

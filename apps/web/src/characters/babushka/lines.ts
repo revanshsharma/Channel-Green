@@ -3,9 +3,9 @@
  * and does not put up with nonsense. Every line is written here, plain text, no markup.
  */
 
-export type Moment = 'intro' | 'welcome' | 'tip' | 'warning' | 'encourage' | 'finished';
+export type Moment = 'intro' | 'welcome' | 'tip' | 'warning' | 'encourage' | 'finished' | 'pet';
 
-export const MOMENTS: readonly Moment[] = ['intro', 'welcome', 'tip', 'warning', 'encourage', 'finished'];
+export const MOMENTS: readonly Moment[] = ['intro', 'welcome', 'tip', 'warning', 'encourage', 'finished', 'pet'];
 
 /** The first-visit cutscene, in order. */
 export const INTRO_LINES: readonly string[] = [
@@ -38,5 +38,9 @@ export const LINES: Record<Moment, readonly string[]> = {
   finished: [
     'You did it. Your new look suits you. Now go out and make some noise.',
     'Saved! Looking sharp. Go on, show them.',
+  ],
+  pet: [
+    'A doodle with a name. Now that is a companion worth keeping.',
+    'Your pet is on its card. Feed it nothing, love it always.',
   ],
 };
