@@ -6,6 +6,9 @@ import { getTrack, type Track } from '@/game/kart/track';
 import { getStreet, stepActors } from '@/game/kart/street';
 import { boostTune, hopHeight, loopDelta, stepBoost, stepShake, type Spark } from '@/game/kart/feel';
 import { PaintYard } from './PaintYard';
+import { powerTune } from '@/game/kart/power';
+import { loadPet } from '@/pet/store';
+import { powerFor } from '@channel-green/shared';
 import { NO_INPUT, startState, stepCar, tuning, type CarState, type Input } from '@/game/kart/physics';
 import { COUNTDOWN_SECONDS, formatLap, newRace, passProgress, tickRace, type Race, type Phase } from '@/game/kart/race';
 import { drawCarPreview, drawChase, drawSide, drawTop, makePetals, stepPetals, type Petal, type View } from '@/game/kart/render';
@@ -287,6 +290,9 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
 
     const track = getTrack();
     const tune = tuning(car.stats);
+    // the doodle pet's power, if the player has made a pet (only quick start is wired so far)
+    const petRecord = loadPet();
+    const petPowerId = petRecord ? powerFor(petRecord.seed).id : null;
     let state: CarState = startState(track);
     let race: Race = newRace(RACE_LAPS);
     // the AI field is a fresh random pick of sportscars, re-coloured, on every race start
@@ -375,7 +381,7 @@ function Race({ carIndex, bestLap, muted, onGarage }: { carIndex: number; bestLa
         const wantBoost = race.phase === 'running' && (keys.has('shift') || keys.has('b') || touchRef.current.boost);
         const boost = stepBoost(boostMeter, wantBoost, input.gas, dt);
         boostMeter = boost.meter;
-        state = stepCar(state, input, boostTune(tune, boost.active), track, dt);
+        state = stepCar(state, input, boostTune(powerTune(tune, petPowerId, race.phase, race.raceTime), boost.active), track, dt);
         shake = stepShake(shake, boost.active, dt);
         const hop = hopHeight(state.metres, street.bumps, track.length);
         tickRace(race, dt);
