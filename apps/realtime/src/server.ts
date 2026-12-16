@@ -4,6 +4,7 @@ import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { registry } from '@channel-green/content';
 import {
+  FOUNDER_SLOTS,
   AvatarConfigSchema,
   BlockSchema,
   ChannelSchema,
@@ -70,6 +71,7 @@ import {
   type ServerToClient,
 } from '@channel-green/shared';
 import { Auth } from './auth';
+import { FounderSlots } from './founder';
 import type { Config } from './config';
 import { KeyedLimiter, TokenBucket } from './safety/rateLimit';
 import { Moderation } from './safety/moderation';
@@ -116,6 +118,7 @@ export function createRealtime(cfg: Config, overrides: { store?: Store; voice?: 
   const world = new WorldManager(reg);
   const guestLimiter = new KeyedLimiter(10, 10 / 3600);
   const joinLimiter = new KeyedLimiter(20, 20 / 60);
+  const founders = new FounderSlots(FOUNDER_SLOTS);
   const confessionLimiter = new KeyedLimiter(2, 1 / 90);
   const reqCooldown = new Map<string, number>();
   const pending = new Map<string, Pending>();
@@ -200,6 +203,12 @@ export function createRealtime(cfg: Config, overrides: { store?: Store; voice?: 
       if (url.pathname === '/auth/guest' && req.method === 'POST') {
         if (!guestLimiter.allow(clientIp(req))) return json(res, 429, { error: 'Too many new guests from here. Try again later.' }, origin);
         return json(res, 200, await auth.issueGuest(), origin);
+      }
+      if (url.pathname === '/founder' && req.method === 'POST') {
+        const id = await auth.verify(bearer(req));
+        if (!id) return json(res, 401, { error: 'sign in first' }, origin);
+        if (!joinLimiter.allow(`founder:${id.uid}`)) return json(res, 429, { error: 'slow down' }, origin);
+        return json(res, 200, { number: founders.claim(id.uid), slots: FOUNDER_SLOTS }, origin);
       }
       if (url.pathname === '/profile') {
         const id = await auth.verify(bearer(req));
