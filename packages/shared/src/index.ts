@@ -11,3 +11,4 @@ export * from './vending';
 export * from './paint';
 export * from './protocol';
 export * from './tokens';
+export * from './pet';
